@@ -1,0 +1,7 @@
+{
+  "name": "codex-context-viewer",
+  "private": true,
+  "dependencies": {
+    "gpt-tokenizer": "4.1.2"
+  }
+}

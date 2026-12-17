@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codex Context viewer</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand" title="Codex Context viewer">
+    <svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <linearGradient id="lensRim" x2=".7" y2="1">
+          <stop stop-color="#439bff"/><stop offset=".48" stop-color="#395aef"/><stop offset="1" stop-color="#252176"/>
+        </linearGradient>
+        <radialGradient id="lensGlass" cx=".42" cy=".32" r=".72">
+          <stop stop-color="white"/><stop offset=".65" stop-color="#edfaff"/><stop offset="1" stop-color="#9dceff"/>
+        </radialGradient>
+        <linearGradient id="lensGrip" x2="0" y2="1">
+          <stop stop-color="#8073ff"/><stop offset=".5" stop-color="#5145ed"/><stop offset="1" stop-color="#28228d"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(41 41) rotate(45)">
+        <path d="M34 0H51" stroke="#282376" stroke-width="12"/>
+        <rect x="43" y="-9" width="35" height="18" rx="9" fill="url(#lensGrip)"/>
+        <path d="M51 -5H68" stroke="#adaaff" stroke-width="2" stroke-linecap="round"/>
+      </g>
+      <circle cx="41" cy="41" r="39" fill="url(#lensRim)"/>
+      <circle cx="41" cy="41" r="31.5" fill="url(#lensGlass)" stroke="#232a90" stroke-width="1"/>
+      <path d="M15 37A26.5 26.5 0 0 1 41 14" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/>
+      <rect x="20" y="39" width="8.5" height="16" rx="3.5" fill="#00b9ab"/>
+      <rect x="31" y="30" width="8.5" height="25" rx="3.5" fill="#2380ff"/>
+      <rect x="42" y="21" width="8.5" height="34" rx="3.5" fill="#7044ef"/>
+      <rect x="53" y="34" width="8.5" height="21" rx="3.5" fill="#ff8b22"/>
+    </svg>上下文
+  </div>
+  <button id="choose" title="切换会话"><b id="currentTitle">正在读取会话</b><span data-icon="down"></span></button>
+  <div class="actions">
+    <button id="callsLink" title="查看 Skill 与功能调用">调用<span id="skillCount"></span></button>
+    <button id="live" aria-pressed="true" title="每 5 秒检查新请求"><i></i><span>自动刷新</span></button>
+    <button id="refresh" class="icon" title="立即刷新" aria-label="立即刷新" data-icon="refresh"></button>
+    <button id="help" class="icon" title="统计说明" aria-label="统计说明" data-icon="help"></button>
+  </div>
+</header>
+<div id="notice" role="status">正在读取本地会话…</div>
+<main hidden>
+  <section class="card" id="tokens"></section>
+  <section class="card" id="timing"></section>
+  <section class="card" id="capacity">
+    <div class="card-head"><h2><span data-icon="gauge"></span>当前上下文</h2><span class="muted" id="model"></span></div>
+    <div id="usage"></div>
+  </section>
+  <section class="card" id="timeline">
+    <div class="card-head">
+      <h2><span data-icon="chart"></span>上下文时间线</h2>
+      <div class="seg" id="view"><button data-v="dna">DNA 模式</button><button data-v="auto" class="on">自适应</button><button data-v="fit">总览</button></div>
+      <select id="overlay" aria-label="折线指标">
+        <option value="ms">耗时</option><option value="speed">吞吐量</option><option value="output">输出</option>
+        <option value="cache">缓存命中</option><option value="toolMs">工具耗时</option><option value="off">无折线</option>
+      </select>
+    </div>
+    <div class="options">
+      <select id="turnPicker" aria-label="筛选轮次"></select>
+      <div class="seg" id="granularity"><button data-v="step" class="on">步骤</button><button data-v="turn">轮次</button></div>
+      <div class="seg" id="displayMode"><button data-v="full" class="on">全量</button><button data-v="delta">增量</button></div>
+    </div>
+    <div id="plot">
+      <div id="axis"></div>
+      <div id="plotCenter">
+        <div id="scroller"><div id="chartTrack"><canvas id="chart" tabindex="0" aria-label="上下文变化，左右键选择请求"></canvas></div></div>
+        <input id="pan" type="range" min="0" value="0" aria-label="左右拖动浏览时间线">
+      </div>
+      <div id="axisR"></div>
+    </div>
+    <div id="brief"></div>
+    <div class="toolsFoot"><button id="showDetail">查看输入来源与新增内容</button><button id="follow">跟随最新</button></div>
+  </section>
+  <section class="card" id="browser">
+    <div class="card-head"><h2><span data-icon="book"></span>上下文浏览器</h2>
+      <button id="dna" aria-pressed="false">DNA 模式</button>
+      <button class="icon" id="expand" title="放大浏览器" aria-label="放大浏览器" data-icon="expand"></button>
+    </div>
+    <div class="options">
+      <select id="stepPicker" aria-label="选择请求"></select>
+      <div class="seg" id="compare"><button data-v="step" class="on">比前步</button><button data-v="turn">比前轮</button></div>
+      <div class="seg" id="changes"><button data-v="full" class="on">全量</button><button data-v="delta">增量</button></div>
+    </div>
+    <div id="browseTitle"></div>
+    <div id="browseList"></div>
+  </section>
+  <section id="events" class="card">
+    <div class="card-head"><h2><span data-icon="list"></span>上下文事件</h2><div class="seg" id="eventFilter"></div></div>
+    <div id="eventList"></div>
+  </section>
+  <section id="files" class="card"></section>
+  <section id="commands" class="card full"></section>
+  <section id="network" class="card full"></section>
+  <section id="activity" class="card full">
+    <div class="card-head"><h2><span data-icon="chat"></span>功能调用</h2><div class="seg" id="callScope"><button data-scope="request">本次</button><button data-scope="turn" class="on">本轮</button><button data-scope="all">全会话</button></div></div>
+    <div id="skillSummary"></div>
+    <div id="callCounts"></div>
+    <div class="filters"><label><span data-icon="search"></span><input id="callSearch" placeholder="搜索名称或操作" aria-label="搜索调用"></label><select id="kind" aria-label="调用类型"></select></div>
+    <div id="callList"></div>
+  </section>
+  <footer class="full" id="footer"></footer>
+</main>
+<dialog id="dialog">
+  <div class="sectionhead"><h2 id="modalTitle"></h2><button id="close" class="icon" aria-label="关闭" data-icon="close"></button></div>
+  <div id="modalBody"></div>
+</dialog>
+<div id="tooltip" hidden></div>
+<script>/*BRIDGE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

@@ -1,0 +1,482 @@
+'use strict'
+const $ = id => document.getElementById(id)
+const icons = {
+  chat:'M4 4h16v12H9l-5 4z',down:'m6 9 6 6 6-6',left:'m15 6-6 6 6 6',right:'m9 6 6 6-6 6',
+  refresh:'M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 15-3l2 4M3 14l2 4a8.5 8.5 0 0 0 15-3',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.5 2.6Q12 12 12 14m0 3h.01',
+  chart:'M4 20V10m6 10V4m6 16v-7m5 7H2',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  gauge:'M4 19a10 10 0 1 1 16 0M12 14l5-6M13 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
+  list:'M8 6h13M3 6h.2M8 12h13M3 12h.2M8 18h13M3 18h.2',
+  book:'M5 3h14v18H5zM8 8h8M8 12h5',
+  expand:'M4 10V4h6m4 0h6v6m0 4v6h-6M4 14v6h6',
+  close:'M5 5l14 14m0-14L5 19'
+}
+function icon(name) {
+  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`
+}
+document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon))
+const colors = {
+  system:['系统提示词','#625cff'],definitions:['工具定义','#ff9900'],user:['用户消息','#00bd59'],
+  injected:['注入内容','#ac47ff'],skill:['技能注入','#ff6900'],assistant:['助手消息','#2f80ff'],
+  results:['工具结果','#00b9a6'],other:['未归因','#91a1bd']
+}
+const aliases = { memory:'injected',rules:'injected',summary:'injected',agent:'injected',catalog:'skill',calls:'assistant' }
+const groupKey = k => aliases[k] || k
+const groups = {...colors}
+for (const [k,v] of Object.entries(aliases)) groups[k] = colors[v]
+const grouped = parts => {
+  const result = {}
+  for (const [key,n] of Object.entries(parts)) result[groupKey(key)] = (result[groupKey(key)] || 0) + n
+  return result
+}
+const short = n => n == null ? '—' : Math.abs(n) < 1000 ? String(Math.round(n)) :
+  Math.abs(n) < 1e6 ? (n/1000).toFixed(1)+'k' : (n/1e6).toFixed(2)+'M'
+const signedShort = n => (n>0?'+':'') + short(n)
+const seconds = ms => ms == null ? '—' : ms < 1000 ? Math.round(ms)+'ms' : (ms/1000).toFixed(1)+'s'
+const stamp = time => new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
+const kinds = {skill:'Skill',plugin:'插件',app:'应用',mcp:'MCP',agent:'子代理',tool:'工具'}
+const statuses = {ok:'已确认',seen:'有线索',pending:'未见结果',failed:'失败'}
+const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const fmt = n => n == null ? '—' : n.toLocaleString('en-US')
+const pct = (n, total) => n == null || !total ? '—' : (n / total * 100).toFixed(1) + '%'
+const signed = n => (n > 0 ? '+' : '') + fmt(n)
+const when = (time, date = false) => new Date(time).toLocaleString('zh-CN', { ...(date && {month:'2-digit',day:'2-digit'}), hour:'2-digit',minute:'2-digit',hour12:false })
+const sum = (requests, field) => requests.reduce((n,r) => n + r[field],0)
+const dot = key => `<i class="dot" style="background:${groups[key][1]}"></i>`
+const label = key => `<span class="name">${dot(key)}${groups[key][0]}</span>`
+const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`
+const empty = text => `<div class="empty">${esc(text)}</div>`
+const main = document.querySelector('main')
+const dialog = $('dialog')
+let data, sessions = [], selected = 0, following = true, live = true
+let scope = 'turn', activeId, generation = 0, polling = false
+let rows = [], allCalls = [], roundMap
+const current = () => data.requests[selected]
+const round = () => roundMap.get(current().turn)
+const modeButtons = (parent, value) => $(parent).querySelectorAll('button').forEach(b => b.classList.toggle('on', Object.values(b.dataset)[0] === value))
+
+
+let filterTurn = 0, browserIndex = 0, eventKind = '全部', eventRows = []
+function ratioBar(parts, total, extra = '') {
+  return `<div class="ratio ${extra}">${Object.keys(colors).filter(k=>parts[k]).map(k=>
+    `<i data-part="${k}" aria-label="${colors[k][0]} · ${fmt(parts[k])}" style="width:${parts[k]/Math.max(1,total)*100}%;background:${colors[k][1]}"></i>`).join('')}</div>`
+}
+function partsList(r) {
+  const parts = grouped(r.parts)
+  return `<div class="parts">${Object.keys(colors).filter(k=>parts[k]).map(k=>
+    `<button class="part" data-category="${k}" data-req="${r.index}" aria-label="查看${colors[k][0]} · 约 ${fmt(parts[k])} Token">
+    ${label(k)}<span>≈${short(parts[k])}</span><small>${Math.round(parts[k]*100/r.input)}%</small></button>`).join('')}</div>`
+}
+function renderCapacity() {
+  const r = data.requests.at(-1)
+  $('model').textContent = [data.provider, r.model].filter(Boolean).join(' · ') + (r.effort ? ' ('+r.effort+')' : '')
+  $('usage').innerHTML = `<div class="split capacityLine"><div title="${fmt(r.input)} / ${fmt(r.limit)}"><strong>${short(r.input)}</strong> / ${short(r.limit)} tokens</div>
+    <div><strong>${pct(r.input,r.limit)}</strong> 窗口已用</div></div>
+    ${ratioBar(grouped(r.parts),r.limit || r.input,'windowBar')}
+    ${partsList(r)}
+    <div class="split muted latest">最近实测 · 第 ${r.turn} 轮 #${r.seq}<span>剩余 ${r.limit?fmt(Math.max(0,r.limit-r.input)):'—'} tokens</span></div>`
+}
+function selectRequest(index, scroll = true) {
+  if (!data?.requests[index]) return
+  clearHover(false)
+  selected = browserIndex = index
+  following = false
+  scope = 'request'
+  if (filterTurn && current().turn !== filterTurn) filterTurn = 0
+  draw(scroll)
+}
+function jump(index) {
+  selectRequest(index)
+  scrollToCard('timeline')
+}
+
+function scrollToCard(id) {
+  const target = $(id)
+  const rect = target.getBoundingClientRect()
+  if (rect.top >= 40 && rect.top < innerHeight*.38 && rect.bottom > innerHeight*.55) return
+  target.scrollIntoView({
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    block: 'start'
+  })
+}
+function revealCategory(index, key, piece) {
+  if (key === 'other') return showDetail()
+  browserIndex = index
+  following = false
+  $('follow').classList.remove('on')
+  $('stepPicker').value = index
+  openCategory(key, piece)
+  scrollToCard('browser')
+}
+function revealEvent(event) {
+  if (!event) return
+  selectRequest(event.index)
+  const request = current()
+  if (event.cat) return revealCategory(event.index, event.cat, event.piece)
+  if (event.kind === '读取') {
+    const next = data.requests[request.index+1]
+    const injection = next?.injections.find(x => x.name === event.name)
+    if (injection) return revealCategory(next.index, 'skill', injection.piece)
+  }
+  if (event.kind === '压缩' && data.requests[event.index+1]?.compressed) {
+    return revealCategory(event.index+1, 'injected')
+  }
+  scrollToCard('timeline')
+}
+function openActivityResult(row) {
+  const request = data.requests[row.index]
+  if (!request) return
+  selectRequest(row.index)
+  const target = row.result || request.commands[row.command]?.result
+  if (target) {
+    revealCategory(target.request, groupKey(target.kind), target.piece)
+  } else {
+    scrollToCard('timeline')
+  }
+}
+
+function followLive() {
+  clearHover(false)
+  filterTurn = 0
+  selected = data.requests.length-1
+  browserIndex = selected+1
+  following = true
+  scope = 'turn'
+  draw(true)
+}
+function buildEvents() {
+  eventRows = []
+  for (const r of data.requests) {
+    const prev = data.requests[r.index-1], next = data.requests[r.index+1]
+    const add = (kind,name,n,cat,piece) => eventRows.push({kind,name,n,cat,piece,index:r.index,id:eventRows.length})
+    if (!r.compressed) {
+      for (const x of r.injections) add('注入',x.name,x.n,groupKey(x.kind),x.piece)
+    }
+    if (r.compact) add('压缩','上下文压缩',next ? next.input-r.input : null)
+    if (prev && r.model !== prev.model) add('模型',prev.model + ' → ' + r.model)
+    if (prev && !r.compressed && prev.input > r.input) add('回落','输入减少 · 原因未记录',r.input-prev.input)
+    for (const c of r.calls) {
+      if (c.kind === 'agent') add('协作', c.action+' · '+c.name)
+      if (/request_user_input/.test(c.action)) add('提问','向用户提问')
+      if (c.kind === 'skill' && c.status === 'ok' && c.action.includes('读取')) add('读取','Skill · '+c.name)
+    }
+  }
+}
+const eventStyles = {
+  '注入':['+','#a443ff'],'压缩':['↘','#ff535b'],'回落':['↓','#9163fc'],'模型':['⇄','#5470ff'],
+  '协作':['◇','#008ac4'],'读取':['↳','#ff7900'],'提问':['?','#db8800']
+}
+function renderEvents() {
+  const options = ['全部', '注入','压缩','回落','模型','协作','读取','提问'].filter(k => ['全部','注入','压缩','模型'].includes(k) || eventRows.some(x=>x.kind===k))
+  if (!options.includes(eventKind)) eventKind = '全部'
+  $('eventFilter').innerHTML = options.map(k=>`<button style="--ink:${eventStyles[k]?.[1]||'var(--blue)'}" class="${k===eventKind?'on':''}" data-event="${k}">${k} ${k==='全部'?eventRows.length:eventRows.filter(x=>x.kind===k).length}</button>`).join('')
+  $('eventList').innerHTML = eventRows.filter(x=>eventKind==='全部'||x.kind===eventKind).reverse().map(x=>{
+    const r = data.requests[x.index]
+    const [symbol,ink] = eventStyles[x.kind]
+    return `<button class="eventRow" style="--ink:${ink}" data-event-id="${x.id}" title="${esc(x.name)}">
+      <b>${symbol}</b><span>${x.kind}</span><strong>${esc(x.name)}</strong><small>T${r.turn} S${r.seq}</small>
+      ${x.n==null?'':`<em class="${x.n<0?'minus':''}">${signedShort(x.n)}</em>`}<small>${stamp(r.time)}</small></button>`
+  }).join('') || empty('没有匹配的上下文事件')
+}
+function renderCalls() {
+  modeButtons('callScope', scope)
+  const r = current()
+  rows = allCalls.filter(c => scope === 'all' || (scope === 'request' ? c.index === selected : c.turn === r.turn))
+  const known = [...new Set(rows.filter(c => c.kind === 'skill' && c.status === 'ok').map(c => c.name))]
+  $('skillSummary').innerHTML = `<div class="skillrow"><span>${known.length ? '已读取或注入 · <b>'+known.map(esc).join('、')+'</b>' : '未发现已读取或注入的 Skill'}</span><button id="skills">核对 Skill ${icon('right')}</button></div>`
+  $('skills').onclick = checkSkills
+  const totals = new Map()
+  for (const c of rows) {
+    const key = c.kind + '/' + c.name
+    if (!totals.has(key)) totals.set(key, {kind:c.kind, name:c.name, n:0, ok:0})
+    const total = totals.get(key)
+    total.n++
+    if (c.status === 'ok') total.ok++
+  }
+  const byName = [...totals.values()].sort((a,b) => b.n-a.n)
+  $('callCounts').innerHTML = byName.length ? '<small>按名称汇总 · 已确认 / 全部记录</small><div>' +
+    byName.map(c => `<button data-kind="${c.kind}" data-name="${esc(c.name)}" title="筛选${kinds[c.kind]} · ${esc(c.name)}">${esc(c.name)} <b>${c.ok}/${c.n}</b></button>`).join('') + '</div>' : ''
+  filterCalls()
+}
+function filterCalls() {
+  const q = $('callSearch').value.trim().toLowerCase()
+  const kind = $('kind').value
+  $('callCounts').querySelectorAll('button').forEach(b => b.classList.toggle('on',b.dataset.kind === kind && b.dataset.name.toLowerCase() === q))
+  const results = rows.filter(c => (!kind || kind === c.kind) && [c.name,c.action,c.evidence].some(x=>x.toLowerCase().includes(q)))
+  $('callList').innerHTML = results.slice().reverse().map(c => {
+    const title = c.name === c.action ? esc(c.name) : esc(c.name)+' · '+esc(c.action)
+    return `<div class="call"><span class="tag ${c.kind}">${kinds[c.kind]}</span><div>
+      <b>${title}</b><span class="status ${c.status}">${statuses[c.status]}</span>
+      <small>${esc(c.evidence)}</small></div>
+      <button data-jump="${c.index}" title="定位到第 ${c.turn} 轮第 ${c.seq} 次请求">${c.turn} 轮 #${c.seq}</button></div>`
+  }).join('') || empty(rows.length ? '没有符合筛选条件的记录' : '此范围内没有调用记录')
+}
+function draw(scroll = false) {
+  if (!data?.requests.length) return
+  const top = $('callList').scrollTop
+  $('turnPicker').value = filterTurn
+  $('stepPicker').value = browserIndex
+  $('follow').classList.toggle('on',following)
+  renderTimeline(scroll)
+  renderBrief()
+  renderBrowser()
+  renderCalls()
+  renderActivity(data, jump, selected)
+  $('callList').scrollTop = scroll ? 0 : top
+}
+function renderSession(change) {
+  const turns = data.turns.filter(t => t.count)
+  $('turnPicker').innerHTML = option(0, '全部 '+turns.length+' 轮') + turns.map(t => option(t.n, `第 ${t.n} 轮 · ${t.title||'无文字输入'} · ${t.count} 步`)).join('')
+  $('stepPicker').innerHTML = option(data.requests.length, '当前') + data.requests.map(r => option(r.index, `T${r.turn} · S${r.seq}`)).join('')
+  $('skillCount').textContent = ' · '+new Set(allCalls.filter(c=>c.kind==='skill' && c.status==='ok').map(c=>c.name)).size+' Skill'
+  const reqs = data.requests
+  $('footer').textContent = `${turns.length} 轮 · ${reqs.length} 次请求 · 累计输入 ${fmt(sum(reqs,'input'))} · 累计输出 ${fmt(sum(reqs,'output'))} · ${when(reqs.at(-1).time,true)} 更新。分类与耗时按本地记录估算。` + (data.skipped ? ` 跳过 ${data.skipped} 条不完整记录。` : '')
+  buildEvents()
+  const eventTop = $('eventList').scrollTop
+  renderEvents()
+  if (!change) $('eventList').scrollTop = eventTop
+  renderStats(data,jump)
+  renderCapacity()
+  renderNetwork(data, openSession)
+  if (change) resetBrowser()
+  browserIndex = following ? data.requests.length : Math.min(browserIndex, data.requests.length)
+  draw(change || (following && followScroll))
+}
+function openSession(id, push = true) {
+  if (window.parent === window && push && id !== activeId) {
+    const url = new URL(location.href)
+    url.searchParams.set('thread',id)
+    history.pushState(null,'',url)
+  }
+  window.scrollTo(0,0)
+  update(id)
+}
+if (window.parent === window) {
+  window.addEventListener('popstate', () => {
+    const id = new URL(location.href).searchParams.get('thread')
+    if (id) openSession(id,false)
+  })
+}
+function modal(title, html) {
+  $('modalTitle').textContent = title
+  $('modalBody').innerHTML = html
+  $('modalBody').scrollTop = 0
+  if (!dialog.open) dialog.showModal()
+}
+function searchField(hint) {
+  return `<label>${icon('search')}<input id="lookup" placeholder="${hint}" aria-label="${hint}" autocomplete="off"></label>`
+}
+function checkSkills() {
+  const confirmed = rows.filter(c => c.kind === 'skill')
+  const names = [...data.skills]
+  const hits = new Map()
+  for (const c of confirmed) {
+    const matched = names.filter(s => s.toLowerCase().split(':').at(-1) === c.name.toLowerCase())
+    const name = names.includes(c.name) ? c.name : matched.length === 1 ? matched[0] : c.name
+    if (!names.includes(name)) names.push(name)
+    if (!hits.has(name)) hits.set(name,[])
+    hits.get(name).push(c)
+  }
+  names.sort((a,b) => Number(hits.has(b)) - Number(hits.has(a)) || a.localeCompare(b))
+  modal('核对 Skill · ' + ({request:'所选请求',turn:'所选轮次',all:'全会话'})[scope],
+    `<p>对照会话中记录的 Skill 目录与所选范围内的读取和注入证据。目录展示不计调用，日志无法证明模型是否遵循了指令。</p>
+    <div class="filters">${searchField('输入 Skill 名称')}</div><div id="matches"></div>`)
+  function search() {
+    const q = $('lookup').value.toLowerCase().trim()
+    $('matches').innerHTML = names.filter(n => n.toLowerCase().includes(q)).map(n => {
+      const calls = hits.get(n) || []
+      const ok = calls.filter(c => c.status === 'ok')
+      const c = ok.at(-1) || calls.at(-1)
+      const note = c ? (ok.length ? c.action : statuses[c.status]) + ' · '+c.turn+' 轮 #'+c.seq : '未见读取或注入'
+      return c ? `<button class="result" data-jump="${c.index}"><b>${esc(n)}</b><small class="${c.status}">${esc(note)}</small></button>` :
+        `<div class="result split"><span>${esc(n)}</span><small>${note}</small></div>`
+    }).join('') || empty('会话目录与调用记录中没有匹配项')
+  }
+  $('lookup').oninput = search
+  search()
+  $('lookup').focus()
+}
+async function showDetail() {
+  const r = current()
+  modal(`输入来源 · 第 ${r.turn} 轮 #${r.seq}`,empty('正在计算…'))
+  try {
+    const info = await queryLens({op:'detail',id:data.id,request:r.index})
+    if (!dialog.open || $('lookup')) return
+    $('modalBody').innerHTML = `<p>输入 ${fmt(r.input)} · 已缓存 ${fmt(r.cached)} · 未缓存 ${r.cached==null?'—':fmt(r.input-r.cached)}<br>输出 ${fmt(r.output)} · 其中推理 ${fmt(r.reasoning)}<br>${info.reset?'本次从初始记录或压缩快照开始。':'新增列统计上一次请求之后进入上下文的可见文本，包括上次输出及其工具返回。'}${info.scaled?' 可见文本估值超过实测输入，已按比例缩放。':''}${info.media ? ' 含 '+info.media+' 个媒体项，未独立估算媒体用量。':''}</p>
+      <table><thead><tr><th>来源</th><th>条目</th><th>估算占用</th><th>新增估算</th></tr></thead><tbody>
+      ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
+  } catch (e) { $('modalBody').textContent = e.message }
+}
+async function chooseSession() {
+  modal('切换会话',`<div class="filters">${searchField('搜索标题或会话 ID')}<select id="showGroup" aria-label="会话分类"><option value="main">主会话</option><option value="agent">子代理</option><option value="all">全部记录</option></select></div><div id="matches"></div>`)
+  function search() {
+    const q = $('lookup').value.toLowerCase().trim()
+    const group = $('showGroup').value
+    const items = sessions.filter(s => (group==='all' || group===s.group || s.id===activeId && group==='main') && (s.title+' '+s.id).toLowerCase().includes(q))
+    $('matches').innerHTML = items.map(s => `<button class="result ${s.id===activeId?'on':''}" data-id="${s.id}"><span>${esc(s.title)}<br><small>${s.id.slice(0,8)}</small></span><small>${when(s.time,true)}</small></button>`).join('') || empty('没有匹配的会话')
+  }
+  $('lookup').oninput = search
+  $('showGroup').onchange = search
+  search()
+  $('lookup').focus()
+  try {
+    sessions = (await queryLens({op:'sessions'})).sessions
+    if ($('showGroup')) search()
+  } catch (e) { $('matches').textContent = e.message }
+}
+function notice(text) {
+  $('notice').textContent = text
+  $('notice').hidden = !text
+}
+async function update(id, force = false) {
+  if (!id) return
+  const change = activeId !== id
+  const ticket = ++generation
+  activeId = id
+  polling = true
+  if (change) {
+    following = true
+    filterTurn = 0
+    eventKind = '全部'
+    scope = 'turn'
+    clearHover(false)
+    focusedCategory = litCategory = null
+    followScroll = true
+    faded.clear()
+    data = null
+    $('callSearch').value = ''
+    $('kind').value = ''
+    main.hidden = true
+    notice('正在分析本地会话…')
+    $('currentTitle').textContent = sessions.find(s => s.id===id)?.title || '正在读取会话'
+  }
+  try {
+    const result = await queryLens({op:'inspect',id,version:force?undefined:data?.version})
+    if (generation !== ticket) return
+    if (result.unchanged) {
+      if (data?.requests.length) { notice(''); renderNetwork(data, openSession) }
+      return
+    }
+    clearHover(false)
+    data = result
+    $('currentTitle').textContent = data.title
+    if (!data.requests.length) {
+      main.hidden = true
+      notice('会话里还没有可识别的用量记录。可等待请求完成，或点击顶部切换会话。')
+      return
+    }
+    main.hidden = false
+    notice('')
+    allCalls = data.requests.flatMap(r => r.calls.map(c => ({ ...c, index:r.index,turn:r.turn,seq:r.seq })))
+    roundMap = new Map()
+    for (const r of data.requests) {
+      if (!roundMap.has(r.turn)) roundMap.set(r.turn,[])
+      roundMap.get(r.turn).push(r)
+    }
+    selected = following ? data.requests.length-1 : Math.min(selected,data.requests.length-1)
+    renderSession(change)
+  } catch (e) {
+    if (ticket === generation) notice('读取失败 · ' + e.message)
+  } finally {
+    if (ticket === generation) polling = false
+  }
+}
+async function init() {
+  try {
+    const [thread, result] = await Promise.all([lensThread, queryLens({op:'sessions'})])
+    sessions = result.sessions
+    if (!sessions.length) { notice('本机尚未找到 Codex 会话记录。'); return }
+    const preferred = sessions.find(s => s.id === thread) || sessions.find(s => s.group === 'main') || sessions[0]
+    if (window.parent === window && preferred.id !== thread) {
+      const url = new URL(location.href)
+      url.searchParams.set('thread', preferred.id)
+      history.replaceState(null, '', url)
+    }
+    await update(preferred.id)
+  } catch (e) { notice(e.message) }
+}
+$('kind').innerHTML = option('','全部类型') + Object.entries(kinds).map(([k,v]) => option(k,v)).join('')
+$('callSearch').oninput = filterCalls
+$('kind').onchange = filterCalls
+$('callCounts').onclick = e => {
+  const b = e.target.closest('button')
+  if (!b) return
+  const clear = b.classList.contains('on')
+  $('kind').value = clear ? '' : b.dataset.kind
+  $('callSearch').value = clear ? '' : b.dataset.name
+  filterCalls()
+}
+$('close').onclick = () => dialog.close()
+$('choose').onclick = chooseSession
+$('eventFilter').onclick = e => {
+  if (e.target.dataset.event) { eventKind = e.target.dataset.event; renderEvents() }
+}
+$('eventList').onclick = e => {
+  const row = e.target.closest('[data-event-id]')
+  if (!row) return
+  $('eventList').querySelector('.selected')?.classList.remove('selected')
+  row.classList.add('selected')
+  revealEvent(eventRows[Number(row.dataset.eventId)])
+}
+$('callsLink').onclick = () => $('activity').scrollIntoView({block:'start'})
+$('turnPicker').onchange = e => {
+  granularity = 'step'
+  modeButtons('granularity','step')
+  filterTurn = Number(e.target.value)
+  if (!filterTurn) return followLive()
+  selectRequest(roundMap.get(filterTurn).at(-1).index)
+  scope = 'turn'
+  renderCalls()
+}
+$('stepPicker').onchange = e => {
+  const index = Number(e.target.value)
+  if (index === data.requests.length) followLive()
+  else selectRequest(index)
+}
+$('callScope').onclick = e => {
+  if (!e.target.dataset.scope) return
+  scope = e.target.dataset.scope
+  renderCalls()
+  $('callList').scrollTop = 0
+}
+$('follow').onclick = followLive
+$('showDetail').onclick = showDetail
+document.addEventListener('click',e => {
+  const target = e.target.closest('[data-jump]')
+  const session = e.target.closest('[data-id]')
+  if (target) {
+    if (dialog.open) {
+      $('callSearch').value = ''
+      $('kind').value = ''
+    }
+    dialog.close()
+    jump(Number(target.dataset.jump))
+  }
+  const category = e.target.closest('[data-category]')
+  if (category) {
+    const index = Number(category.dataset.req)
+    if (selected !== index || following) selectRequest(index,selected !== index)
+    revealCategory(index, category.dataset.category)
+  }
+  if (session) {
+    dialog.close()
+    openSession(session.dataset.id)
+  }
+})
+$('refresh').onclick = () => activeId ? update(activeId,true) : init()
+$('live').onclick = () => {
+  live = !live
+  $('live').setAttribute('aria-pressed',String(live))
+  $('live').querySelector('span').textContent = live ? '自动刷新' : '已暂停'
+  if (live) $('refresh').click()
+}
+$('help').onclick = () => modal('统计说明',`
+  <b>时间线和浏览器</b><p>步骤对应一次模型请求，轮次取末次输入。增量按相邻两根柱的分类差值绘制。悬停预览整轮和该步的摘要、上下文与文件，移开还原。点击柱子固定，左右键换步。展开右侧分类只看该类的变化，合上还原。总览可以滚轮缩放，DNA 模式按输入条目原始顺序着色。浏览器单独选择比前步或比前轮，绿色为新增，红色为移除。</p>
+  <b>实测与估算</b><p>当前上下文卡使用最近一次实测输入。浏览器的“当前”包含该请求之后的工具返回和消息，只是下一次输入的可见文本估值。按 o200k_base 估算，超过实测输入时等比缩放。图片、加密摘要和协议差异不能精确拆分。缓存已包含在输入，推理已包含在输出。</p>
+  <b>事件与计时</b><p>输入回落不一定代表剪枝。仅日志明确标记时记录压缩。模型请求与工具按日志时间估算，缺失阶段不拆算。不按未知的代理费率估价。</p>
+  <b>功能调用</b><p>Skill 目录只表示可用，实际注入和成功读取另有记录。脚本调用缺少执行证据时标为线索。识别到的技能文件返回归入技能注入。子代理用量单独查看。</p>
+  <b>本机数据</b><p>只读本机 Codex 会话日志，展开条目时再加载其记录内容。不读取未记录的思考过程，也不会主动访问附件链接。</p>`)
+setInterval(() => {
+  if (live && !polling && hover < 0 && !document.hidden && !dialog.open && activeId) update(activeId)
+},5000)
+

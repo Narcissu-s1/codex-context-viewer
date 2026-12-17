@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "context-lens": {
+      "command": "node",
+      "args": ["./mcp.mjs"],
+      "cwd": "."
+    }
+  }
+}
