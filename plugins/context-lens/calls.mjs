@@ -23,6 +23,10 @@ function callStatus(call, output) {
   return 'seen'
 }
 
+export function skillHeaders(text) {
+  return [...text.matchAll(/^---[ \t]*[\r\n]+\s*name:\s*["']?([^\s"'#]+)["']?/gim)]
+}
+
 function commandSkills(command, output, status, add) {
   const script = Array.isArray(command) ? command.at(-1) : command
   if (!script || !/SKILL\.md/i.test(script)) return
@@ -31,14 +35,21 @@ function commandSkills(command, output, status, add) {
   const paths = []
   for (const [, args] of reads) {
     if (/-TotalCount\s+0\b/i.test(args)) continue
-    for (const match of args.matchAll(/(?:([\w.@+-]+)[\\/])?SKILL\.md(?=$|["'\s,)\]])/gi)) {
+    for (const match of args.matchAll(/(?:([\w.@+-]+|\*)[\\/])?SKILL\.md(?=$|["'\s,)\]])/gi)) {
       const parent = match[1]
       paths.push(args[match.index - 1] === '$' ? null : parent)
     }
   }
   if (!paths.length) return
-  const headers = [...output.matchAll(/^---[ \t]*[\r\n]+\s*name:\s*["']?([^\s"'#]+)["']?/gim)].map(m => m[1])
+  const headers = skillHeaders(output).map(m => m[1])
+  // 通配路径可能一次返回多份文件，只认返回中确实出现的文件头。
+  if (paths.includes('*')) {
+    for (const name of new Set(headers)) {
+      if (!paths.includes(name)) add('skill', name, '读取 SKILL.md', 'ok', '批量读取返回了该技能的文件头和名称')
+    }
+  }
   for (const [index, directory] of paths.entries()) {
+    if (directory === '*') continue
     const header = headers.find(name => name === directory) ?? (headers.length === paths.length ? headers[index] : null)
     const name = header || directory
     if (!name) continue

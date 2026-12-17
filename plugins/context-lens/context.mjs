@@ -1,5 +1,6 @@
 import { countTokens } from './vendor/gpt-tokenizer/esm/encoding/o200k_base.js'
 import { createHash } from 'node:crypto'
+import { skillHeaders } from './calls.mjs'
 
 // 只缓存摘要与计数，长会话追加一行时不必重新分词全部工具输出。
 const counts = new Map()
@@ -90,9 +91,16 @@ export class Context {
       for (const c of Array.isArray(p.output) ? p.output : [p.output]) {
         if (typeof c === 'string' || c?.text) {
           const text = c.text || c
-          const skill = this.skillReads?.find(name => text.includes('name: ' + name))
-          if (skill) this.add('skill', 'Skill · ' + skill, text)
-          else this.add('results', label + ' · 返回', text)
+          const headers = this.skillReads?.length
+            ? skillHeaders(text).filter(match => this.skillReads.includes(match[1]))
+            : []
+          if (!headers.length) this.add('results', label + ' · 返回', text)
+          else {
+            this.add('results', label + ' · 返回', text.slice(0, headers[0].index))
+            for (const [i, header] of headers.entries()) {
+              this.add('skill', 'Skill · ' + header[1], text.slice(header.index, headers[i + 1]?.index))
+            }
+          }
         }
         else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, 'results')
         else if (c) this.add('results', label + ' · 返回', JSON.stringify(c))
