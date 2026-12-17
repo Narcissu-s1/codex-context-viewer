@@ -1,93 +1,134 @@
-# Codex Context viewer
+<h1 align="center"><img src="plugins/context-lens/assets/lens.png" width="42" alt="透镜图标"> Codex Context viewer</h1>
+
+<p align="center">在 Codex 侧栏逐次查看 Token 用量，核对模型读过哪些 Skill、调用过哪些工具。</p>
+
+<p align="center">
+  <a href="#安装"><strong>安装</strong></a> ·
+  <a href="#追踪-token-增量">查用量</a> ·
+  <a href="#核对-skill">核对 Skill</a> ·
+  <a href="docs/guide.md">手册</a>
+</p>
 
 > **向 [DSH Context](https://github.com/bowenliang123/dsh-context) 的作者 [bowenliang123](https://github.com/bowenliang123) 和所有贡献者致以最崇高的敬意。**
 >
-> 从统计卡片的布局、按轮次展开的时间线，到选中一次请求后联动查看上下文，这些设计和交互几乎都照着 DSH Context 做了复刻。我很喜欢原作把一次对话讲清楚的方式，想在 Codex 里也用上它。这里的工作主要是适配 Codex 的本地会话日志和侧栏。喜欢这套设计，欢迎去给[原项目点一颗 ⭐](https://github.com/bowenliang123/dsh-context)。
+> 我想在 Codex 里也能像使用 DSH Context 一样，点一下时间线就看清一次请求。统计卡片、时间线和上下文浏览器的布局与交互几乎都照着原作复刻。我主要做了 Codex 本地日志解析和侧栏适配。喜欢这套设计，欢迎[给原作点颗星 ⭐](https://github.com/bowenliang123/dsh-context)。
 
-在 Codex 会话里，逐次查看 **Token 花在了哪里**，核对 **模型读过哪些 Skill、调用过哪些工具和插件**。
+![图书检索演示的 5 轮、19 次请求。第 5 轮第 2 步的输入增加了 1,977 Token。](assets/readme/requests.svg)
 
-[安装](#安装) · [排查用量突增](#排查用量突增) · [核对 Skill](#核对-skill) · [完整手册](docs/guide.md)
-
-![图书检索演示会话的 Token 构成、缓存命中和耗时分布](assets/readme/overview.png)
-
-下面用一次「图书检索」任务走一遍。所有截图都来自插件实际界面，使用虚构的演示日志，共 5 轮、19 次请求。
+**只让 Codex 跑一遍测试，输入怎么就多了 1,977 个 Token？** 在这次演示中，测试输出就占了约 1,957 个。
 
 ## 安装
 
-准备好 [Node.js 24 或更高版本](https://nodejs.org/)、Git、支持插件的 Codex CLI 和支持侧栏页签的 Codex 桌面端。打开终端，运行以下两行。
+需要 [Node.js 24+](https://nodejs.org/)、Git、支持插件的 Codex CLI 和支持侧栏页签的 Codex 桌面端。打开终端，依次添加市场、安装插件。
 
 ```sh
 codex plugin marketplace add Narcissu-s1/codex-context-viewer
 codex plugin add codex-context-viewer@codex-context-viewer
 ```
 
-完全退出并重新启动 Codex，打开一段有对话记录的会话，在侧栏点 **＋ → Codex Context viewer**。点面板顶部的会话名称可以切换会话。
+完全退出并重启 Codex，打开已有对话，在侧栏点 **＋ → Codex Context viewer**。点击面板顶部的会话名即可切换会话。
 
 <details>
-<summary>为什么要运行两条命令？</summary>
+<summary>为什么两个名字一样？</summary>
 
-第一条把这个 GitHub 仓库添加为自定义插件市场。Codex 读取[市场清单](.agents/plugins/marketplace.json)，找到仓库里的插件目录。
-
-第二条按 `插件名@市场名` 安装并启用插件。两个名称都叫 `codex-context-viewer`。Codex 从本机缓存运行插件，通过 Node.js 启动本地 MCP 服务。分词器已随包提供，无需执行 npm install，也无需单独启动网页。
+安装命令使用 `插件名@市场名`，这里两者都叫 `codex-context-viewer`。第一条命令让 Codex 从 GitHub 获取[市场清单](.agents/plugins/marketplace.json)，第二条将插件安装到本机缓存并启用。桌面端会通过 Node.js 启动本地 MCP 服务，分词器已随包提供。
 
 </details>
 
 <details>
-<summary>下载 ZIP 安装，或只用浏览器看</summary>
+<summary>下载 ZIP 安装，或直接用浏览器打开</summary>
 
 [下载 ZIP](https://github.com/Narcissu-s1/codex-context-viewer/archive/refs/heads/main.zip)，完整解压到固定目录，保留隐藏目录。在包含 README.md 的目录打开终端。
+
+**使用侧栏**，运行以下命令，然后重启 Codex。
 
 ```sh
 codex plugin marketplace add .
 codex plugin add codex-context-viewer@codex-context-viewer
 ```
 
-如果只想在浏览器里看，可以跳过这两条命令。Windows 上双击「打开监控面板.cmd」，也可以运行 `node ./plugins/context-lens/web.mjs` 后访问 [127.0.0.1:8769](http://127.0.0.1:8769/)。
+**只用浏览器**，准备好 Node.js 24+ 即可跳过插件安装。Windows 上双击「打开监控面板.cmd」，或运行 `node ./plugins/context-lens/web.mjs`，访问 [127.0.0.1:8769](http://127.0.0.1:8769/)。
 
 </details>
 
-## 排查用量突增
+## 追踪 Token 增量
 
-**累计用了 168.7k，为什么窗口只占了 12.9k？** 每次请求都可能重新带上前面的对话。顶部统计把每次输入和输出累加，「当前上下文」只看最近一次请求的输入。图中的窗口上限为 128k，最近一次用了 10.1%。
+以下 8 张截图均来自插件实际界面。图表和截图共用一份虚构的「图书检索」日志，包含 5 轮对话、19 次请求。
 
-在「上下文时间线」切换 **轮次 / 步骤**。悬停预览，点击柱子固定一次请求，按左右方向键前后对照。按 Esc 回到最新一步。
+### 先分清累计用量和窗口占用
 
-![左侧展示窗口占用和五轮请求的变化，右侧按类别拆分上下文](assets/readme/timeline.png)
+这段对话累计用了 **168.7k Token**，最后一次请求却只占了 **128k 窗口的 10.1%**。两个数字回答的是不同的问题。
 
-**第 5 轮第 2 步，输入增加了约 2,000 Token。** 选中这一步，在右侧点「比前步」，展开「工具结果」。绿色的 **+2.0k** 指向一条检索测试输出。点开这一行就能看原文。切到「增量」可以只看变化的条目。
+| 看哪里 | 演示读数 | 统计范围 |
+| --- | ---: | --- |
+| Token 统计 | 168.7k | 19 次请求的输入和输出之和，重复带上的历史也会重复计入 |
+| 当前上下文 | 12.9k | 最近一次请求的输入，选中历史步骤时仍显示最新值 |
 
-![选择 T5 S2 后，时间线只显示工具结果，右侧定位到新增的 exec_command 返回](assets/readme/tools.png)
+![统计面板显示累计用量 168.7k，缓存命中率 90.96%，活跃时长 2 分 11 秒](assets/readme/overview.png)
+
+### 找到突然变高的柱子
+
+在「上下文时间线」选 **轮次** 找到第 5 轮，切到 **步骤**，点击第 2 根柱子固定请求。用 ← → 对照相邻步骤，按 Esc 回到最新请求。
+
+![时间线展示 5 轮请求，右侧上下文浏览器按类别列出输入内容](assets/readme/timeline.png)
+
+### 追到具体的工具返回
+
+第 5 轮第 2 步，输入从 **10,241** 增至 **12,218**。在右侧选 **比前步 → 工具结果**，时间线就只显示工具结果。点击绿色 **+2.0k** 所在的 `exec_command` 行，可以读到检索测试的逐条输出。
+
+![选中 T5 S2 后，工具结果新增一项，约 2,000 Token，右侧显示具体命令返回](assets/readme/tools.png)
 
 ## 核对 Skill
 
-点击顶部 **调用 → 全会话 → 核对 Skill**。演示会话列出了 7 个 Skill，只有 `search-design` 和 `ui-review` 有读取记录。点右侧的轮次编号，可以回到读取发生的那一步。
+点 **调用 → 全会话 → 核对 Skill**。默认范围是「本轮」，排查之前的读取记录时先切换到「全会话」。
 
-<p align="center"><img src="assets/readme/skills.png" width="600" alt="7 个可用 Skill 中，2 个有读取记录，另外 5 个未见读取或注入"></p>
+<p align="center"><img src="assets/readme/skills.png" width="600" alt="7 个可用 Skill 中，search-design 和 ui-review 有读取记录，另外 5 个未见读取或注入"></p>
 
-目录里出现了名称，只说明模型看得到这个 Skill。读取记录能证明文件被读过，无法证明模型遵循了全部指令。日志不完整时，也可能看不到读取记录。
+演示中有 7 个可用 Skill，日志只记录了两次读取。点 `search-design` 右侧的 **1 轮 #1**，就能回到那次请求。
 
-在「功能调用」里切换 **本次 / 本轮 / 全会话**，按名称或类型筛选工具、应用、插件和 MCP 调用。名称旁的两个数字分别是已确认次数和记录总数。
+- **出现在目录里**，说明模型可以看到这个 Skill 的名称和简介。
+- **读取 SKILL.md**，说明读取命令返回了技能文件头。一次批量读取多个文件时，插件会按文件头分别记录。
+- **未见读取或注入**，说明所选范围内没有找到相应证据。日志无法证明模型是否遵循了全部指令。
 
-![全会话调用列表，展示命令、补丁和书目搜索 MCP 工具](assets/readme/calls.png)
+### 查工具、插件、应用和 MCP
 
-## 从一次调用追到文件和命令
+在「功能调用」按名称或类型筛选。名称旁的数字表示 **已确认次数 / 记录总数**。点击右侧轮次编号，回到调用发生的请求。
 
-**上下文事件与文件活动**　点击左侧事件定位到请求。右侧可以按路径筛选，展开文件查看读取、写入和搜索记录。
+![全会话调用列表，展示终端命令、补丁和书目搜索 MCP 工具](assets/readme/calls.png)
+
+## 继续追查
+
+<details>
+<summary><strong>哪些文件被读写过？</strong>　上下文事件与文件活动</summary>
+
+点击左侧事件定位请求。在右侧按路径筛选，展开文件查看读取、写入和搜索记录。文件活动统计到时间线选中的步骤为止。
 
 ![Skill 读取和注入事件，以及测试文件和样式表的修改记录](assets/readme/files.png)
 
-**命令执行**　按失败或耗时筛选，展开命令查看退出码和工具返回。命令在这一步发出，结果通常在下一步进入上下文。
+</details>
+
+<details>
+<summary><strong>哪条命令失败了，哪条最慢？</strong>　命令执行</summary>
+
+按失败或耗时筛选，展开命令查看退出码，再点「查看工具结果」。命令在这一步发出，结果通常在下一步进入上下文。
 
 ![命令运行次数、总耗时、程序分布和每条命令对应的请求](assets/readme/commands.png)
 
-**Agent 网络**　点击子代理节点，切换到它的会话，单独查看它用了多少上下文。图中主会话把键盘导航和窄屏布局交给两个子代理检查。
+</details>
+
+<details>
+<summary><strong>子代理各用了多少上下文？</strong>　Agent 网络</summary>
+
+图中主会话把键盘导航和窄屏布局交给两个子代理检查。悬停查看各自的窗口占用，点击节点切换到对应会话。
 
 ![主会话与两个子代理的任务关系、窗口占用和耗时](assets/readme/agents.png)
 
-## 数据从哪里来
+</details>
+
+## 数据与隐私
 
 插件只读本机 Codex 会话日志，默认目录为 `~/.codex/sessions`，支持 `CODEX_HOME`。无需 API Key，不上传会话内容。普通 ChatGPT 网页对话不会出现在这里。
 
 请求用量取自日志，分类数字按可见内容估算，耗时由事件时间戳推算。分词使用 [gpt-tokenizer](https://github.com/niieani/gpt-tokenizer)，附带 [MIT 许可证](plugins/context-lens/vendor/gpt-tokenizer/LICENSE)。
 
-[查看完整手册](docs/guide.md) · [侧栏打不开时的处理方法](docs/guide.md#菜单中显示未能显示-codex-context-viewer) · [卸载](docs/guide.md#卸载)
+[使用手册](docs/guide.md) · [侧栏打不开](docs/guide.md#菜单中显示未能显示-codex-context-viewer) · [统计口径](docs/guide.md#数据口径) · [卸载](docs/guide.md#卸载)
