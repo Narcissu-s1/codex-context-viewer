@@ -298,7 +298,9 @@ function renderBrief(index = selected) {
   const items = roundMap.get(r.turn)
   const delta = previous ? r.input-previous.input : r.input
   const title=data.turns[r.turn-1].title
-  const calls=[...new Set(r.calls.map(c=>c.name === c.action?c.name:c.name+' · '+c.action))]
+  const summaries = r.callSummaries || []
+  const otherCalls = r.calls.filter(c => !summaries.some(label => label.startsWith(c.name + ' · ')))
+  const calls = [...new Set([...summaries, ...otherCalls.map(c => c.name === c.action ? c.name : c.name+' · '+c.action)])]
   const summary = (name,value,k,req=r.index) => `<button class="summaryRow" data-ref="${k}" data-n="${req}" title="${esc(value)}"><span>${name}</span><b>${esc(value||'—')}</b></button>`
   const tag = (key,value,hint='') => `<span title="${esc(hint)}">${key} <b>${value}</b></span>`
   $('brief').innerHTML=`<div class="split stepHead">

@@ -1,3 +1,4 @@
+import { win32, posix } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
@@ -6,6 +7,16 @@ const home = homedir().replaceAll('\\', '/')
 const lines = text => text ? text.split(/\r?\n/).length - Number(text.endsWith('\n')) : 0
 const basename = path => path.split(/[\\/]/).at(-1)
 const secret = /(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|eyJ[A-Za-z0-9_-]{8})[\w.-]+|[a-zA-Z0-9_-]{48,}/gi
+
+// 只缩短工作区内部的绝对路径，按日志中的路径风格处理跨平台会话。
+export function workspacePath(path, cwd) {
+  if (!path || typeof cwd !== 'string' || !cwd) return path
+  const style = /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(cwd) ? win32 : posix
+  if (!style.isAbsolute(path) || !style.isAbsolute(cwd)) return path
+  const relative = style.relative(cwd, path)
+  if (style.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + style.sep)) return path
+  return relative || '.'
+}
 
 // 从终端参数中只提取可用于分组的路径。
 function filePath(input) {
@@ -126,7 +137,7 @@ function shellRecord(item, payload) {
   return {cmd,files:[...files.values()]}
 }
 
-export function activityFor(events) {
+export function activityFor(events, cwd) {
   const commands = [], files = [], seen = new Set()
   const outputs = new Map()
   const legacy = []
@@ -176,6 +187,12 @@ export function activityFor(events) {
       addCommand({command:args?.cmd || args?.command || '',exit_code:code ? Number(code[1]) : null,
         ms:time ? Math.round(Number(time[1])*1000) : null, background:/Process running with session ID/i.test(prelude)}, {}, call.call_id)
     }
+  }
+  const workspace = filePath(cwd).replace(/^~(?=\/|$)/, home)
+  for (const file of files) {
+    const absolute = file.path.replace(/^~(?=\/|$)/, home)
+    const relative = workspacePath(absolute, workspace)
+    if (relative !== absolute) file.displayPath = relative.replaceAll('\\', '/')
   }
   return {files,commands}
 }

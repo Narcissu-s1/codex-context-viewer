@@ -39,7 +39,14 @@ export async function analyze(files, id) {
     if (pending) {
       pending.calls = extractCalls(events)
       pending.timing = timingFor(events, pending, requests[pending.index - 1])
-      Object.assign(pending, activityFor(events))
+      Object.assign(pending, activityFor(events, context.cwd))
+      const summaries = []
+      for (const { type, payload } of events) {
+        if (type !== 'response_item' || !payload.type.endsWith('_call')) continue
+        const call = context.names.get(payload.call_id)
+        if (call?.summary) summaries.push(call.name + ' · ' + call.summary)
+      }
+      if (summaries.length) pending.callSummaries = summaries
       const replies = events.filter(e => e.type === 'response_item' && e.payload.role === 'assistant')
       pending.reply = shortTitle(replies.flatMap(e => e.payload.content || []).map(c => c.text).filter(Boolean).join(' '))
       pending = null
@@ -64,8 +71,10 @@ export async function analyze(files, id) {
     const injections = []
     for (let i = start; i < snap.end; i++) {
       const piece = snap.pieces[i]
-      track.push([piece.kind, piece.n])
-      additions.add(piece.label)
+      const labeled = ['calls','results','skill','rules','memory','summary','agent'].includes(piece.kind)
+      const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
+      track.push(labeled ? [piece.kind, piece.n, label] : [piece.kind, piece.n])
+      additions.add(label)
       if (['rules','catalog','memory','skill','summary'].includes(piece.kind) ||
           (piece.kind === 'system' && piece.label === '工作环境')) {
         injections.push({ name:piece.label, n:piece.n, kind:piece.kind, piece:i })
@@ -103,6 +112,7 @@ export async function analyze(files, id) {
         }
         base = p.base_instructions?.text || base
         provider ||= p.model_provider
+        context.cwd = p.cwd || context.cwd
         continue
       }
       // 子会话继承的原文参与输入估算，调用、轮次和用量只计当前线程。
@@ -114,7 +124,7 @@ export async function analyze(files, id) {
         if (own && (pending || requests.length)) (pending || requests.at(-1)).compact = true
         if (own) finish()
         for (const name of context.catalog) skillNames.add(name)
-        context = new Context()
+        context = Object.assign(new Context(), { cwd: context.cwd })
         context.step = requests.length
         for (const item of p.replacement_history || []) context.ingest(item)
         if (!p.replacement_history?.length) context.add('summary', '压缩摘要', p.message)
@@ -147,9 +157,10 @@ export async function analyze(files, id) {
       }
       if (!own) continue
       if (type === 'turn_context') {
+        if (p.turn_id && turn?.id !== p.turn_id) { finish(); begin(p.turn_id) }
+        context.cwd = p.cwd || context.cwd
         model = p.model || model
         effort = p.effort || effort
-        if (p.turn_id && turn?.id !== p.turn_id) { finish(); begin(p.turn_id) }
       } else if (type === 'token_usage_record' && (!p.thread_id || p.thread_id === id)) {
         hasRecords = true
         if (pending) finish()

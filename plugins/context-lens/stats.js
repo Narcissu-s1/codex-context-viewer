@@ -66,6 +66,15 @@
   }
 
   function highlightStat(box, key) {
+    const tokens = box.id === 'tokens'
+    const peer = document.getElementById(tokens ? 'timing' : 'tokens')
+    const linked = key === 'thinking' || key === 'reply' ? key
+      : tokens && key === 'tools' ? 'tool' : !tokens && key === 'tool' ? 'tools' : ''
+    setHighlight(box, key)
+    setHighlight(peer, linked && peer.querySelector(`[data-stat="${linked}"]`) ? linked : '')
+  }
+
+  function setHighlight(box, key) {
     if (box.dataset.highlight === key) return
     box.dataset.highlight = key
     for (const el of box.querySelectorAll('[data-stat]')) {
@@ -138,23 +147,62 @@
     host.addEventListener('click', () => highlightContext(null))
   }
 
-  function renderTokens(requests) {
+  // 按条目首次出现的顺序分配累计输入，各类型合计与圆环一致，生成量直接采用该次请求的记录。
+  function tokenSections(requests, tracks, inputs, keys) {
+    const sections = []
+    const weights = {}
+    let end = 0
+    function push(key, value, r, hint) {
+      if (!(value > 0)) return
+      end += value
+      sections.push({key, value, r, hint, end})
+    }
+    for (const track of tracks) {
+      for (const [kind,n] of track) weights[kind] = (weights[kind] || 0) + n
+    }
+    const remaining = {...inputs}
+    for (const kind of ['system','definitions']) {
+      push(kind, remaining[kind], requests[0], '累计输入')
+      delete remaining[kind]
+    }
+    let previous
+    for (const r of requests) {
+      const track = tracks[r.track]
+      const start = previous?.track === r.track ? previous.end : 0
+      for (let i = start; i < r.end; i++) {
+        const [kind,n,label] = track[i]
+        if (!remaining[kind] || !n) continue
+        const share = Math.round(remaining[kind] * n / weights[kind])
+        remaining[kind] -= share
+        weights[kind] -= n
+        push(keys[kind] || 'other', share, r, label ? '累计输入 · ' + label : '累计输入')
+      }
+      push('other', r.parts.other, r, '未归因输入')
+      const thinking = Math.min(r.output, r.reasoning || 0)
+      const calls = Math.min(r.timing?.outputCalls || 0, r.output - thinking)
+      push('thinking', thinking, r, '本次生成')
+      push(r.compact ? 'other' : 'reply', r.output - thinking - calls, r, '本次生成')
+      push('tools', calls, r, '生成参数')
+      previous = r
+    }
+    for (const [kind,n] of Object.entries(remaining)) push(keys[kind] || 'other', n, previous, '累计输入')
+    return sections
+  }
+
+  function renderTokens({requests, tracks}, jump) {
     const totals = Object.create(null)
     const keys = {
       system:'system', definitions:'definitions', user:'user', rules:'injected', memory:'injected',
       summary:'injected', agent:'injected', skill:'skill', catalog:'skill', calls:'tools',
       results:'tools', assistant:'reply', other:'other'
     }
-    const add = (key, n) => { totals[key] = (totals[key] || 0) + n }
+    const inputs = {}
     let sum = 0, cached = 0, measured = 0
     for (const r of requests) {
       sum += r.input + r.output
-      for (const [key,n] of Object.entries(r.parts)) add(keys[key] || 'other', n)
-      const reasoning = Math.min(r.output, r.reasoning || 0)
-      const call = Math.min(r.timing?.outputCalls || 0, r.output - reasoning)
-      add('thinking', reasoning)
-      add('tools', call)
-      add(r.compact ? 'other' : 'reply', r.output - reasoning - call)
+      for (const [kind,n] of Object.entries(r.parts)) {
+        if (kind !== 'other') inputs[kind] = (inputs[kind] || 0) + n
+      }
       if (r.cached != null) {
         cached += r.cached
         measured += r.input
@@ -163,7 +211,16 @@
     const hit = measured ? (cached / measured * 100).toFixed(2) + '%' : '—'
     const head = heading('tokens','Token 统计','缓存命中 ' + hit,
       '缓存输入 ' + number(cached) + ' / 有缓存记录的输入 ' + number(measured) + '。缓存已经包含在输入中。')
-    document.getElementById('tokens').innerHTML = head + (sum ? donut(tokenKinds, totals, sum) : '<div class="empty">暂无用量记录</div>')
+    const box = document.getElementById('tokens')
+    box.innerHTML = head
+    if (!sum) {
+      box.insertAdjacentHTML('beforeend','<div class="empty">暂无用量记录</div>')
+      return
+    }
+    const sections = tokenSections(requests, tracks, inputs, keys)
+    for (const {key,value} of sections) totals[key] = (totals[key] || 0) + value
+    box.insertAdjacentHTML('beforeend', donut(tokenKinds, totals, sum))
+    renderStrip(box, sections, sum, tokenKinds, jump)
   }
 
   function heading(id, label, value, hint) {
@@ -177,9 +234,12 @@
     const totals = Object.create(null), counts = Object.create(null)
     let active = 0, model = 0, output = 0, covered = 0
     const sections = []
+    const boundaries = []
     for (const r of requests) {
       const t = r.timing
       if (!t?.ms) continue
+      const last = sections.at(-1)?.r
+      if (last && last.turn !== r.turn) boundaries.push({turn:last.turn, at:active})
       covered++
       if (t.modelMs > 0) {
         model += t.modelMs
@@ -189,7 +249,7 @@
       for (const [key, ms] of t.spans) {
         totals[key] = (totals[key] || 0) + ms
         recorded.add(key)
-        sections.push({key, ms, end:active + ms, r})
+        sections.push({key, value:ms, end:active + ms, r})
         active += ms
       }
       for (const key of recorded) counts[key] = (counts[key] || 0) + 1
@@ -201,35 +261,56 @@
       box.insertAdjacentHTML('beforeend','<div class="empty">日志没有完整的请求起止时间</div>')
       return
     }
-    const ticks = [0,1,2,3,4].map(i => '<span>' + duration(i * active / 4) + '</span>').join('')
-    // 每类耗时一层，长会话也只需数个节点即可联动整条时间带。
-    const bands = Object.keys(totals).map(key => {
-      const stops = sections.filter(s => s.key === key).map(s => {
-        const start = (s.end - s.ms) * 100 / active + '%'
-        const end = s.end * 100 / active + '%'
-        return `transparent ${start},${timeKinds[key][1]} ${start} ${end},transparent ${end}`
-      })
-      return `<i data-stat="${key}" style="background:linear-gradient(to right,${stops.join(',')})"></i>`
+    box.insertAdjacentHTML('beforeend', donut(timeKinds, totals, active, counts))
+    if (covered < requests.length) box.insertAdjacentHTML('beforeend', `<small>计时覆盖 ${covered} / ${requests.length} 次请求</small>`)
+    const turns = boundaries.map(({turn,at}) =>
+      `<i style="left:${at * 100 / active}%" title="第 ${turn} 轮结束 · ${roundMap.get(turn).length} 步"></i>`).join('')
+    renderStrip(box, sections, active, timeKinds, jump, turns)
+  }
+
+  function renderStrip(box, sections, total, kinds, jump, turns = '') {
+    const timing = kinds === timeKinds
+    const ticks = [0,1,2,3,4].map(i => {
+      const value = Math.round(i * total / 4)
+      return `<span style="left:${25*i}%">${timing ? duration(value) : short(value)}</span>`
     }).join('')
-    const coverage = covered === requests.length ? '' : `<small>计时覆盖 ${covered} / ${requests.length} 次请求</small>`
-    box.insertAdjacentHTML('beforeend', donut(timeKinds,totals,active,counts) +
-      `<div class="stat-timeline">${coverage}<button type="button" aria-label="按活跃时间定位请求">${bands}</button><div class="stat-ticks">${ticks}</div></div>`)
+    // 同类片段共用一层，长会话中节点数不随请求数增长。
+    const layers = new Map()
+    for (const {key,value,end} of sections) {
+      if (!layers.has(key)) layers.set(key, [])
+      const left = ((end - value) * 100 / total).toFixed(5) + '%'
+      const right = (end * 100 / total).toFixed(5) + '%'
+      layers.get(key).push(`transparent ${left},${kinds[key][1]} ${left} ${right},transparent ${right}`)
+    }
+    const bands = Array.from(layers, ([key,stops]) =>
+      `<i data-stat="${key}" style="background:linear-gradient(to right,${stops.join(',')})"></i>`).join('')
+    const label = timing ? '按活跃时间定位请求' : '按累计 Token 用量定位请求'
+    box.insertAdjacentHTML('beforeend', `<div class="stat-timeline"><div class="stat-ticks">${ticks}${turns}</div>
+      <button type="button" aria-label="${label}">${bands}</button></div>`)
     const bar = box.querySelector('.stat-timeline button')
     const hit = e => {
       const rect = bar.getBoundingClientRect()
-      const at = (e.clientX - rect.left) / rect.width * active
-      return sections.find(s => at < s.end) || sections.at(-1)
+      const at = (e.clientX - rect.left) / rect.width * total
+      let low = 0, high = sections.length - 1
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (sections[mid].end <= at) low = mid + 1
+        else high = mid
+      }
+      return sections[low]
     }
     let hovered
     bar.onpointermove = e => {
       const section = hit(e)
       if (hovered === section) return
       hovered = section
-      const {key, r, ms, end} = section
+      const {key, r, value, end, hint} = section
       const rect = bar.getBoundingClientRect()
-      const center = rect.left + (end - ms / 2) / active * rect.width
+      const center = rect.left + (end - value / 2) / total * rect.width
       highlightStat(box, key)
-      showTip(bar.parentElement, bar, timeKinds[key], duration(ms), `第 ${r.turn} 轮 · 第 ${r.seq} 步 · 点击定位`, center)
+      const amount = timing ? duration(value) : '≈' + number(value) + ' Token'
+      const note = hint ? esc(hint) : '点击定位'
+      showTip(bar.parentElement, bar.parentElement, kinds[key], amount, `第 ${r.turn} 轮 · 第 ${r.seq} 步 · ${note}`, center)
     }
     bar.onpointerleave = () => {
       hovered = null
@@ -242,7 +323,7 @@
   window.renderStats = (data, jump) => {
     highlightContext(null)
     for (const id of ['tokens','timing']) document.getElementById(id).dataset.highlight = ''
-    renderTokens(data.requests)
+    renderTokens(data, jump)
     renderTime(data.requests, jump)
   }
 })()

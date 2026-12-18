@@ -1,5 +1,6 @@
 import { countTokens } from './vendor/gpt-tokenizer/esm/encoding/o200k_base.js'
 import { createHash } from 'node:crypto'
+import { workspacePath } from './activity.mjs'
 import { skillHeaders } from './calls.mjs'
 
 // 只缓存摘要与计数，长会话追加一行时不必重新分词全部工具输出。
@@ -35,6 +36,18 @@ export function messageKind(role, text) {
   if (/^<subagent_notification>/.test(s)) return ['agent', '子代理消息']
   if (role === 'user') return ['user', '用户输入']
   return ['system', role === 'system' ? '系统指令' : '开发者指令']
+}
+
+function toolSummary(args, cwd) {
+  if (typeof args === 'string') {
+    if (!args.trimStart().startsWith('{')) return
+    try { args = JSON.parse(args) } catch { return }
+  }
+  for (const key of ['description', 'file_path', 'path', 'filePath']) {
+    const value = args?.[key]
+    if (typeof value !== 'string' || !value.trim()) continue
+    return (key === 'description' ? value : workspacePath(value, cwd)).slice(0, 160)
+  }
 }
 
 // 一份历史只保存一次。快照用末尾序号定位，压缩后换用新的历史数组。
@@ -86,7 +99,7 @@ export class Context {
         } else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, p.role === 'user' ? 'user' : 'assistant')
       }
     } else if (p.type.endsWith('_call_output')) {
-      const label = this.names.get(p.call_id) || '工具'
+      const {name:label = '工具', summary} = this.names.get(p.call_id) || {}
       const start = this.pieces.length
       for (const c of Array.isArray(p.output) ? p.output : [p.output]) {
         if (typeof c === 'string' || c?.text) {
@@ -106,16 +119,21 @@ export class Context {
         else if (c) this.add('results', label + ' · 返回', JSON.stringify(c))
       }
       // 一次调用可能有多个文本块或附件，保留关联供事件定位。
-      for (let i = start; i < this.pieces.length; i++) this.pieces[i].callId = p.call_id
+      for (let i = start; i < this.pieces.length; i++) {
+        this.pieces[i].callId = p.call_id
+        if (summary && this.pieces[i].kind === 'results') this.pieces[i].summary = summary
+      }
     } else if (p.type.endsWith('_call')) {
       let name = [p.namespace, p.name].filter(Boolean).join('.') || p.type
       if (p.name === 'exec') {
         const nested = [...new Set(Array.from((p.input || '').matchAll(/\btools\.([\w$]+)\s*\(/g), m => m[1]))]
         if (nested.length) name = nested.slice(0, 3).join(' + ')
       }
-      this.names.set(p.call_id, name)
       const args = p.input || p.arguments || p.action || ''
+      const summary = toolSummary(args, this.cwd)
+      if (p.call_id) this.names.set(p.call_id, { name, summary })
       this.add('calls', name + ' · 参数', name + (typeof args === 'string' ? args : JSON.stringify(args)))
+      if (summary) this.pieces.at(-1).summary = summary
     } else if (p.type === 'compaction') {
       this.add('summary', '压缩摘要', p.summary_text || p.text || '')
     }
@@ -149,7 +167,9 @@ export function explain(snap, prev, input) {
   const from = reset ? 0 : prev.end
   const groups = new Map()
   for (let i = 0; i < snap.end; i++) {
-    const { kind, label, n } = snap.pieces[i]
+    const piece = snap.pieces[i]
+    const { kind, n } = piece
+    const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
     const key = kind + ':' + label
     const item = groups.get(key) || { kind, label, count: 0, total: 0, added: 0 }
     item.count++
@@ -163,11 +183,11 @@ export function explain(snap, prev, input) {
 }
 // 比较文本指纹和出现次数。压缩后被保留的同一条消息不会重新计作新增。
 export function browse(snap, previous) {
-  function entry({kind, label, n, step, text, key}, i) {
+  function entry({kind, label, n, step, text, key, summary}, i) {
     const item = { i, kind, label, n, step, key }
     // 列表只带短摘要，原文在展开后分段读取。
     if (text && ['assistant', 'user', 'calls', 'results'].includes(kind)) {
-      const content = text.slice(kind === 'calls' ? label.split(' · ')[0].length : 0, 240)
+      const content = summary || text.slice(kind === 'calls' ? label.split(' · ')[0].length : 0, 240)
       item.preview = content.replace(/\s+/g, ' ').trim().slice(0, 84)
     }
     return item

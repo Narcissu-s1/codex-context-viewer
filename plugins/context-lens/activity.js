@@ -40,7 +40,7 @@
       grouped.get(row.path).push(row)
     }
     return Array.from(grouped,([path,rows])=>({
-      path, rows:rows.reverse(), count:rows.length, name:path.split('/').at(-1),
+      path, display:rows[0].displayPath || path, rows:rows.reverse(), count:rows.length, name:path.split('/').at(-1),
       added:amount(rows,'added'),removed:amount(rows,'removed'), recent:rows[0].time
     }))
   }
@@ -82,9 +82,9 @@
           <span class="act-op">${kindLabels[r.op] || fileKinds[r.kind]}</span>
           ${r.status==='failed'?'<span class="act-failed">失败</span>':''}
           ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>`).join('')
-        const dir = f.path.slice(0,f.path.length-f.name.length)
+        const split = f.display.lastIndexOf('/') + 1
         return `<details data-key="${esc(f.path)}" ${state.open.has(f.path)?'open':''}>
-          <summary>${fileMark(f.name)}<span class="act-name" title="${esc(f.path)}"><span class="muted">${esc(dir)}</span>${esc(f.name)}</span>
+          <summary>${fileMark(f.name)}<span class="act-name" title="${esc(f.path)}"><span class="muted">${esc(f.display.slice(0,split))}</span>${esc(f.display.slice(split))}</span>
           ${badges}${delta(f)}<time>${time(f.recent)}</time></summary>
           <div class="act-info">${log}</div></details>`
       }).join('') || '<div class="empty">没有匹配的文件活动</div>'

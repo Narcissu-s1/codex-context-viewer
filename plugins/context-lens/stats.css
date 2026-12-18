@@ -19,10 +19,21 @@
 .stat-row strong{font-variant-numeric:tabular-nums;font-size:13px}
 .stat-row small{color:var(--muted);font-size:12px;display:block;line-height:16px}
 .stat-timeline,#usage,#brief{position:relative}
-.stat-timeline{padding-top:10px;font-size:12px;color:var(--muted)}
-.stat-timeline button{position:relative;display:block;overflow:hidden;cursor:crosshair;width:100%;height:12px;min-height:0;padding:0;border-radius:4px;border:none;margin:3px 0 2px}
-.stat-timeline button i{position:absolute;inset:0;pointer-events:none}
-.stat-ticks{display:flex;justify-content:space-between;align-items:center;gap:2px}
+#tokens:has(.stat-timeline),#timing:has(.stat-timeline){padding-bottom:0}
+.stat-timeline{margin:8px -10px 0;color:var(--muted)}
+@media(min-width:1180px){.stat-timeline{margin-inline:-14px}}
+@media(max-width:739px){.stat-timeline{margin-inline:-9px}}
+.stat-timeline button{position:relative;display:block;overflow:hidden;cursor:crosshair;width:100%;height:8px;padding:0;border-radius:4px 4px 10px 10px}
+.stat-timeline button i,.stat-timeline button::after{position:absolute;inset:0;pointer-events:none}
+.stat-timeline button::after{content:"";background:linear-gradient(#ffffff45,transparent 55%,#0000001a)}
+.stat-timeline i.stat-match{filter:brightness(1.15)}
+.stat-ticks{position:relative;height:15px;margin-bottom:4px;border-bottom:1px solid var(--soft);font-size:11px;line-height:14px;white-space:nowrap}
+.stat-ticks span{position:absolute;transform:translateX(-50%)}
+.stat-ticks span:first-child{transform:translateX(3px)}
+.stat-ticks span:last-of-type{transform:translateX(calc(-100% - 3px))}
+.stat-ticks i{position:absolute;top:100%;width:9px;height:5px;transform:translateX(-50%);cursor:help;background:linear-gradient(90deg,transparent 4px,var(--muted) 4px 5px,transparent 5px)}
+.stat-timeline .stat-tip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.stat-timeline .stat-tip small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .stat-tip{position:absolute;z-index:4;pointer-events:none;white-space:nowrap;background:color-mix(in srgb,var(--panel) 96%,transparent);border:1px solid var(--soft);box-shadow:0 2px 7px #10162622;border-radius:4px;padding:5px 8px;line-height:1.25;color:var(--muted);font-size:12px}
 .stat-tip>div{display:flex;align-items:center;gap:6px}
 .stat-tip b{color:var(--text);font-size:17px;margin-left:6px}
@@ -33,6 +44,8 @@
 @media(prefers-reduced-motion:no-preference){
   .stat-row,.part,.group>summary{transition:background-color 140ms ease-out}
   .stat-ring circle,.stat-timeline button i,.ratio [data-part]{transition:opacity 140ms ease-out}
+  .stat-timeline button{transform-origin:left;animation:stat-strip-in 270ms ease-out}
+  @keyframes stat-strip-in{from{transform:scaleX(0)}}
   .stat-tip{animation:stat-tip-in 125ms ease-out}
   @keyframes stat-tip-in{from{opacity:0;transform:translateY(3px)}}
 }
