@@ -1,0 +1,26 @@
+name: DSH Context 功能对齐
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 1 * * *'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: 核对上游版本和主分支
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/parity.py
+      - name: 展示清单
+        run: cat docs/feature-parity.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: feature-parity
+          path: docs/feature-parity.md
+          if-no-files-found: error

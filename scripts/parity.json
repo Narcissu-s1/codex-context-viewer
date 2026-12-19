@@ -1,0 +1,48 @@
+{
+  "baseline": "712e87ef9ff2ab90a11e4d6467c80f0440840094",
+  "release": "v0.97.0",
+  "published": "2026-12-17T15:41:28Z",
+  "reviews": {
+    "d4a56cc6661327bbafb9ec6e9cda015ef70e6667": {
+      "title": "给 Token 色带补上轮次分界",
+      "status": "已对齐",
+      "evidence": "两张统计卡按各自累计量生成轮次刻度，共用轮次与步数提示。",
+      "plan": "保留两条轴各自的比例。",
+      "accept": "5 轮演示显示 4 条分界，累计 200、400、600、1000 时分界为 20%、40%、60%。单轮、缺少轮次、零总量和重复位置均通过，累计量与点击跳转正常。",
+      "files": [
+        "stats.js",
+        "stats.css"
+      ]
+    },
+    "6cef3922b63af90b56e0482b0103df96b17134d1": {
+      "title": "改善系统提示词长段落和分块信息的可读性",
+      "status": "已对齐",
+      "evidence": "系统段落由外层统一滚动，名称可换行，步骤、Token 和增删标记分开显示。",
+      "plan": "保留普通工具输出的限高。",
+      "accept": "380px 和 920px 的深浅色界面均通过长段落、换行、搜索和分块/平铺、原文/Markdown 切换验证。",
+      "files": [
+        "browser.js",
+        "browser.css"
+      ]
+    },
+    "712e87ef9ff2ab90a11e4d6467c80f0440840094": {
+      "title": "特殊程序名与工具名的计数保护",
+      "status": "无需移植",
+      "evidence": "上游用普通对象累计名称时，constructor 等键可能读到继承属性并导致会话加载失败。本地 activity.js 的 programsOf 和 panel.js 的调用汇总使用 Map。",
+      "plan": "保留 Map。上游的缓存状态版本 52 属于 DSH 宿主，本地没有同一套持久化缓存。",
+      "accept": "用 constructor、toString、__proto__ 各重复两次，程序与工具汇总两次独立运行均返回数值 2。",
+      "files": [
+        "activity.js",
+        "panel.js"
+      ]
+    }
+  },
+  "reviewed_files": {
+    "stats.js": "6bc4ba0f275ec1196ea84e0818d78bb247ce10e11f80427da4fd435c662d3b53",
+    "stats.css": "cd841024e3d26588ad4966c1a459d61262293828aa1cf072daedba9ba76f8c98",
+    "browser.js": "1831c7e6a7e8d9af8395a0ba93cd3ca840a6753c4f1eda34f2eaf2d301df3a74",
+    "browser.css": "9126f3a5bf0bc8f1031e46e4c6d2bfc91344ffc42330c000f34b7e541809bc13",
+    "activity.js": "04712c1455483eca4c621f9c4097c1d5bff2636fbcc617f2b4fe469ebd9c62db",
+    "panel.js": "33a13d8abbe9e82571f23137aeafb50f44872a79fdbbb4bc34e985da5b7a0127"
+  }
+}
