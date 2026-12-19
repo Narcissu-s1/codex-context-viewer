@@ -150,6 +150,7 @@
   // 按条目首次出现的顺序分配累计输入，各类型合计与圆环一致，生成量直接采用该次请求的记录。
   function tokenSections(requests, tracks, inputs, keys) {
     const sections = []
+    const turnEnds = new Map()
     const weights = {}
     let end = 0
     function push(key, value, r, hint) {
@@ -183,10 +184,11 @@
       push('thinking', thinking, r, '本次生成')
       push(r.compact ? 'other' : 'reply', r.output - thinking - calls, r, '本次生成')
       push('tools', calls, r, '生成参数')
+      turnEnds.set(r.turn, end)
       previous = r
     }
     for (const [kind,n] of Object.entries(remaining)) push(keys[kind] || 'other', n, previous, '累计输入')
-    return sections
+    return { sections, turnEnds }
   }
 
   function renderTokens({requests, tracks}, jump) {
@@ -217,10 +219,10 @@
       box.insertAdjacentHTML('beforeend','<div class="empty">暂无用量记录</div>')
       return
     }
-    const sections = tokenSections(requests, tracks, inputs, keys)
+    const { sections, turnEnds } = tokenSections(requests, tracks, inputs, keys)
     for (const {key,value} of sections) totals[key] = (totals[key] || 0) + value
     box.insertAdjacentHTML('beforeend', donut(tokenKinds, totals, sum))
-    renderStrip(box, sections, sum, tokenKinds, jump)
+    renderStrip(box, sections, sum, tokenKinds, jump, turnEnds)
   }
 
   function heading(id, label, value, hint) {
@@ -234,12 +236,10 @@
     const totals = Object.create(null), counts = Object.create(null)
     let active = 0, model = 0, output = 0, covered = 0
     const sections = []
-    const boundaries = []
+    const turnEnds = new Map()
     for (const r of requests) {
       const t = r.timing
       if (!t?.ms) continue
-      const last = sections.at(-1)?.r
-      if (last && last.turn !== r.turn) boundaries.push({turn:last.turn, at:active})
       covered++
       if (t.modelMs > 0) {
         model += t.modelMs
@@ -252,6 +252,7 @@
         sections.push({key, value:ms, end:active + ms, r})
         active += ms
       }
+      turnEnds.set(r.turn, active)
       for (const key of recorded) counts[key] = (counts[key] || 0) + 1
     }
     const speed = model ? (output * 1000 / model).toFixed(1) + ' tok/s' : '—'
@@ -263,12 +264,27 @@
     }
     box.insertAdjacentHTML('beforeend', donut(timeKinds, totals, active, counts))
     if (covered < requests.length) box.insertAdjacentHTML('beforeend', `<small>计时覆盖 ${covered} / ${requests.length} 次请求</small>`)
-    const turns = boundaries.map(({turn,at}) =>
-      `<i style="left:${at * 100 / active}%" title="第 ${turn} 轮结束 · ${roundMap.get(turn).length} 步"></i>`).join('')
-    renderStrip(box, sections, active, timeKinds, jump, turns)
+    renderStrip(box, sections, active, timeKinds, jump, turnEnds)
   }
 
-  function renderStrip(box, sections, total, kinds, jump, turns = '') {
+  // 两条轴的累计量不同，仅共享轮次标签和边界过滤规则。
+  function turnTicks(turnEnds, total) {
+    if (!(total > 0) || turnEnds.size < 2) return ''
+    let ticks = '', previous = 0
+    let index = 0
+    for (const [turn, end] of turnEnds) {
+      if (!Number.isFinite(turn) || !roundMap.has(turn)) return ''
+      if (++index === turnEnds.size) break
+      if (!(end > previous && end < total)) continue
+      const steps = roundMap.get(turn).length
+      ticks += `<i style="left:${end * 100 / total}%" title="第 ${turn} 轮结束 · ${steps} 步"></i>`
+      previous = end
+    }
+    return ticks
+  }
+
+  function renderStrip(box, sections, total, kinds, jump, turnEnds) {
+    const turns = turnTicks(turnEnds, total)
     const timing = kinds === timeKinds
     const ticks = [0,1,2,3,4].map(i => {
       const value = Math.round(i * total / 4)

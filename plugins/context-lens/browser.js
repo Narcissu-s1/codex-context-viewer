@@ -278,9 +278,11 @@ function pieceMarkup(x, system) {
   const status = x.removed ? 'gone' : x.added ? 'new' : ''
   const attrs = `data-piece="${x.i}" data-source="${x.removed ? 'old' : 'now'}" data-kind="${x.kind}"`
   if (system) {
+    const change = status ? `<span class="systemChange">${x.removed ? '移除' : '新增'}</span>` : ''
     return `<div class="systemPiece ${status}" ${attrs}>
       <div class="bodyText"></div>
-      <small>${esc(x.label)} · ${intro}　#${x.i+1}　${x.removed ? '移除' : x.added ? '新增' : ''}</small></div>`
+      <small class="systemMeta"><b>${esc(x.label)}</b><span>${intro} · #${x.i+1}</span>
+        <span>≈${short(x.n)} Token</span>${change}</small></div>`
   }
   const types = { rules:'指令注入', summary:'压缩摘要', agent:'子代理', memory:'记忆', skill:'技能', catalog:'技能目录', assistant:'回答' }
   const badge = ['calls','results'].includes(x.kind) ? x.label.split(' · ')[0] : types[x.kind]

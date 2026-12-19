@@ -62,7 +62,7 @@
 
   const ready = call('ui/initialize', {
     protocolVersion: '2026-01-26',
-    appInfo: { name: 'codex-context-viewer', version: '1.4.0' },
+    appInfo: { name: 'codex-context-viewer', version: '1.5.0' },
     appCapabilities: {},
   }).then(() => {
     send({ method: 'ui/notifications/initialized' });

@@ -75,10 +75,22 @@
 #browseList .markdown>:last-child { margin-bottom:0 }
 #browseList .systemPiece { padding:4px 0; border-top:1px solid var(--line) }
 #browseList .systemPiece .bodyText { padding:0 }
-#browseList .systemPiece small { display:block; text-align:right; padding:2px; font-size:11px }
+#browseList .systemPiece .pieceText { max-height:none; overflow:visible; overflow-wrap:anywhere }
+#browseList .systemMeta {
+  display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:baseline; gap:3px 7px;
+  padding:2px 8px; color:var(--muted); font-size:11px; line-height:1.5; text-align:right
+}
+#browseList [data-format="raw"] .systemMeta { font-family:var(--code-font) }
+#browseList .systemMeta b { overflow-wrap:anywhere; color:color-mix(in srgb,var(--ink) 55%,var(--text)) }
+#browseList .systemMeta span { white-space:nowrap }
+#browseList .systemPiece.new { --change:var(--green) }
+#browseList .systemPiece.gone { --change:var(--red) }
+#browseList .systemChange {
+  padding:1px 6px; border-radius:4px; background:color-mix(in srgb,var(--change) 12%,transparent);
+  color:color-mix(in srgb,var(--change) 58%,var(--text))
+}
 #browseList .flatText .systemPiece { border-top:0 }
-#browseList .flatText .pieceText { max-height:none; overflow:visible }
-#browseList .flatText .systemPiece small { display:none }
+#browseList .flatText .systemMeta { display:none }
 @media (max-width:420px) {
   #browseList .piece summary { gap:4px }
   #browseList .piece .bodyText { margin-left:2px }
