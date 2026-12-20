@@ -1,25 +1,63 @@
 name: DSH Context 功能对齐
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: 即使今天已有报告也重新生成
+        type: boolean
+        default: false
   schedule:
+    # 北京时间 09:17、13:37、20:47
     - cron: '17 1 * * *'
+    - cron: '37 5 * * *'
+    - cron: '47 12 * * *'
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: feature-parity-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   compare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: 检查北京时间当天的成功报告
+        id: check
+        if: ${{ !inputs.force }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          today=$(TZ=Asia/Shanghai date +%F)
+          api="repos/$GITHUB_REPOSITORY/actions"
+          # 跳过的运行也可能显示成功，必须核实存在当天生成的报告。
+          runs=$(gh api "$api/artifacts?name=feature-parity&per_page=100" --paginate |
+            jq -r --arg day "$today" --arg branch "$GITHUB_REF_NAME" '
+              .artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch)
+              | select((.created_at | fromdateiso8601 + 28800 | strftime("%Y-%m-%d")) == $day)
+              | .workflow_run.id')
+          for run in $runs; do
+            if [[ "$(gh api "$api/runs/$run" --jq '.conclusion')" == success ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "北京时间 $today 已有[成功报告]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)，本次跳过。" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
       - uses: actions/checkout@v7.0.1
+        if: steps.check.outputs.skip != 'true'
         with:
           persist-credentials: false
       - name: 核对上游版本和主分支
+        if: steps.check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/parity.py
       - name: 展示清单
+        if: steps.check.outputs.skip != 'true'
         run: cat docs/feature-parity.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
+        if: steps.check.outputs.skip != 'true'
         with:
           name: feature-parity
           path: docs/feature-parity.md

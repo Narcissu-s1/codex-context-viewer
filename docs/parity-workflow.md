@@ -12,7 +12,11 @@ python -X utf8 scripts/parity.py
 
 本地结果写入 `docs/feature-parity.md`。脚本只在 `dist/dsh-upstream` 获取上游 Git 对象，不检出或执行上游代码。网络失败、缓存地址不符或主线历史改写时停止，保留上次成功的清单。
 
-[GitHub Actions](../.github/workflows/feature-parity.yml) 配置为北京时间每天 09:17，也可手动运行。工作流进入默认分支并启用 Actions 后生效。在 [Actions 的「DSH Context 功能对齐」](https://github.com/Narcissu-s1/codex-context-viewer/actions/workflows/feature-parity.yml) 中看运行摘要或下载 feature-parity。定时运行只生成报告，仓库内的清单保留上次手动提交的快照。
+[GitHub Actions](../.github/workflows/feature-parity.yml) 每天按北京时间 09:17 首次检查，13:37 和 20:47 再次检查。三个时段共用同一规则。当前分支当天已有成功运行且报告仍可下载时，跳过生成并在摘要中链接原报告。失败、漏跑或报告已删除时，下次检查会重新生成。任务串行执行，避免延迟触发时同时生成多份报告。
+
+手动运行也计入当天。需要获取当天稍后的新提交时，在 Run workflow 中勾选「即使今天已有报告也重新生成」。各次调度都依赖 GitHub，实际开始时间可能延迟。
+
+在 [Actions 的「DSH Context 功能对齐」](https://github.com/Narcissu-s1/codex-context-viewer/actions/workflows/feature-parity.yml) 中看运行摘要或下载 feature-parity。定时运行只生成报告，仓库内的清单保留上次手动提交的快照。
 
 ## 如何判断
 
