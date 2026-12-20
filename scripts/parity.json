@@ -1,5 +1,5 @@
 {
-  "baseline": "712e87ef9ff2ab90a11e4d6467c80f0440840094",
+  "baseline": "e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f",
   "release": "v0.97.0",
   "published": "2026-12-17T15:41:28Z",
   "reviews": {
@@ -35,6 +35,58 @@
         "activity.js",
         "panel.js"
       ]
+    },
+    "a404290973bceb3c7e1b5604fd24e22b50b67ad4": {
+      "title": "调整侧栏宽度时保持总览缩放位置",
+      "status": "已对齐",
+      "evidence": "时间线按上次有效图宽和滚动位置恢复可见范围，忽略布局变化期间浏览器提前截断的位置。",
+      "plan": "保留最右端吸附，同步底部滑块。",
+      "accept": "已在 380、920、1160、1340px 窗口间切换，验证左端、中间、接近末尾和最右端。图表从 334px 拉宽至 454px 时，左端位置由 22.52% 变为 22.55%。",
+      "files": [
+        "timeline.js"
+      ]
+    },
+    "512e48333eaa9fdbf765eccf205e7ba4af7df6a5": {
+      "title": "按持久化版本复用 SQLite 概览缓存",
+      "status": "无需移植",
+      "evidence": "本地从会话文件读取数据，使用进程内缓存，没有 DSH 的 SQLite 持久化层。",
+      "plan": "保留现有缓存方式。",
+      "accept": "已核对 service.mjs 的数据来源和缓存生命周期。",
+      "files": [
+        "service.mjs"
+      ]
+    },
+    "e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f": {
+      "title": "增强 SQLite 持久化兼容性",
+      "status": "无需移植",
+      "evidence": "本地从会话文件读取数据，使用进程内缓存，没有 DSH 的 SQLite 持久化层。",
+      "plan": "保留现有缓存方式。",
+      "accept": "已核对 service.mjs 的数据来源和缓存生命周期。",
+      "files": [
+        "service.mjs"
+      ]
+    },
+    "759f06a02faf6f95dd189668735083bdaad6825d": {
+      "title": "新增开发临时文件清理脚本",
+      "status": "无需移植",
+      "evidence": "上游清理工具属于开发脚本，本地插件没有对应的临时进程状态文件。",
+      "plan": "不引入文件删除操作。",
+      "accept": "已检查插件启动入口和项目脚本，无相应清理需求。",
+      "files": [
+        "web.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "3991a0e662c43ae6089b7805f2f51d16c67e6c72": {
+      "title": "清理已退出进程的临时状态",
+      "status": "无需移植",
+      "evidence": "上游清理工具属于开发脚本，本地插件没有对应的临时进程状态文件。",
+      "plan": "不引入文件删除操作。",
+      "accept": "已检查插件启动入口和项目脚本，无相应清理需求。",
+      "files": [
+        "web.mjs",
+        "mcp.mjs"
+      ]
     }
   },
   "reviewed_files": {
@@ -43,6 +95,10 @@
     "browser.js": "1831c7e6a7e8d9af8395a0ba93cd3ca840a6753c4f1eda34f2eaf2d301df3a74",
     "browser.css": "9126f3a5bf0bc8f1031e46e4c6d2bfc91344ffc42330c000f34b7e541809bc13",
     "activity.js": "04712c1455483eca4c621f9c4097c1d5bff2636fbcc617f2b4fe469ebd9c62db",
-    "panel.js": "33a13d8abbe9e82571f23137aeafb50f44872a79fdbbb4bc34e985da5b7a0127"
+    "panel.js": "33a13d8abbe9e82571f23137aeafb50f44872a79fdbbb4bc34e985da5b7a0127",
+    "timeline.js": "dfceeff6a47b50e3f3ef3cfc0f50679e0bab5e95706d3ba287e93b5d57a9f75d",
+    "service.mjs": "fcde2cd8ee4966f2e4f9d135fac569958613395fa589e824398b02329b72ab33",
+    "web.mjs": "3067f128f81fe863d23a77541aaf67aa18c550f261406c91e72c28cee571ece2",
+    "mcp.mjs": "b39c11233f174db52a10e59585e4aca4a9b3eca081580bd1b4fb80cf48c456a6"
   }
 }
