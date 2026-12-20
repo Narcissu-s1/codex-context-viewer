@@ -3,6 +3,7 @@ let series = [], pitch = 1, hover = -1, hoverTimer, paintFrame
 let focusedCategory = null, litCategory = null
 let previewIndex = null, pointer = null
 let followScroll = true
+let paneWidth = 0, trackWidth = 0, savedLeft = 0
 const canvas = $('chart')
 const scroller = $('scroller')
 const chartTop = 40, chartBottom = 152, chartHeight = 176
@@ -83,6 +84,7 @@ function renderTimeline(scroll = false) {
   const width = scroller.clientWidth
   if (!width || !series.length) return
   const length = view === 'fit' ? Math.ceil(width*zoom) : series.length*16
+  const resized = paneWidth > 0 && paneWidth !== width && view === 'fit' && zoom > 1
   pitch = length / series.length
   $('chartTrack').style.width = Math.max(width,length)+'px'
   canvas.style.width = width+'px'
@@ -100,7 +102,13 @@ function renderTimeline(scroll = false) {
     const index = findSelected()
     if (index >= 0) scroller.scrollLeft = (index+.5)*pitch-width/2
     followScroll = following
+  } else if (resized) {
+    const atEnd = savedLeft + paneWidth >= trackWidth - 3
+    scroller.scrollLeft = atEnd ? length - width : savedLeft * length / trackWidth
   }
+  trackWidth = length
+  paneWidth = width
+  savedLeft = scroller.scrollLeft
   pan.value = scroller.scrollLeft
   requestPaint()
 }
@@ -417,6 +425,11 @@ function clearHover(restore = true) {
   previewIndex = null
   requestPaint()
 }
+function scrollChart(left) {
+  scroller.scrollLeft = left
+  savedLeft = scroller.scrollLeft
+  followScroll = savedLeft + paneWidth >= trackWidth - 3
+}
 canvas.onwheel = e => {
   if (view !== 'fit' || e.shiftKey || !e.deltaY) return
   const z = Math.min(12,Math.max(1,zoom*(e.deltaY<0?1.35:1/1.35)))
@@ -427,7 +440,7 @@ canvas.onwheel = e => {
   const fraction = (scroller.scrollLeft+x)/scroller.scrollWidth
   zoom = z
   renderTimeline()
-  scroller.scrollLeft = fraction*scroller.scrollWidth-x
+  scrollChart(fraction*scroller.scrollWidth-x)
 }
 canvas.onpointerdown = e => {
   if (e.button !== 0 || e.pointerType === 'touch') return
@@ -444,7 +457,7 @@ canvas.onpointermove = e => {
         canvas.classList.add('dragging')
         clearHover()
       }
-      scroller.scrollLeft = pointer.left-dx
+      scrollChart(pointer.left-dx)
       return
     }
   }
@@ -460,8 +473,11 @@ canvas.onpointerleave = () => {
   if (!pointer?.moved) pointer = null
   clearHover()
 }
-$('pan').oninput = e => { scroller.scrollLeft = Number(e.target.value) }
+$('pan').oninput = e => scrollChart(Number(e.target.value))
 scroller.onscroll = () => {
+  // 调宽面板时浏览器可能先截断滚动位置，等新图表尺寸生效后再记录。
+  if (scroller.clientWidth !== paneWidth) return
+  savedLeft = scroller.scrollLeft
   $('pan').value = scroller.scrollLeft
   followScroll = scroller.scrollLeft+scroller.clientWidth >= scroller.scrollWidth-3
   if (hover >= 0) clearHover()
@@ -494,11 +510,11 @@ canvas.onkeydown = e => {
   clearHover(false)
   selectRequest(series[index].r.index, false)
   const x = index*pitch
-  if (x < scroller.scrollLeft) scroller.scrollLeft = x
-  else if (x+pitch > scroller.scrollLeft+scroller.clientWidth) scroller.scrollLeft = x+pitch-scroller.clientWidth
+  if (x < scroller.scrollLeft) scrollChart(x)
+  else if (x+pitch > scroller.scrollLeft+scroller.clientWidth) scrollChart(x+pitch-scroller.clientWidth)
 }
 new ResizeObserver(() => {
-  if (data?.requests.length) renderTimeline(following && followScroll)
+  if (data?.requests.length) renderTimeline(view !== 'fit' && following && followScroll)
 }).observe(scroller)
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', requestPaint)
 
