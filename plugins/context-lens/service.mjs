@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync, openSync, readSync, closeSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { analyze } from './analyze.mjs'
+import { analyze, analyzeFiles } from './analyze.mjs'
 import { explain, browse, readPiece } from './context.mjs'
 import { networkFor } from './network.mjs'
 
@@ -69,7 +69,62 @@ function scan() {
   scanned = Date.now()
 }
 
-export async function getData({ op, id, request, version, compare, piece, offset = 0 }) {
+// 团队文件列表独立缓存，避免浏览其他线程时挤掉主会话的上下文快照。
+const fileCache = new Map()
+const maxFileBytes = 24 * 1024 * 1024
+function briefFile({ preview, ...row }) {
+  return row
+}
+
+async function teamFiles(thread, revision, signal) {
+  signal?.throwIfAborted()
+  const id = thread.id
+  let entry = fileCache.get(id)
+  if (entry?.revision !== revision || entry.controller.signal.aborted) {
+    const controller = new AbortController()
+    entry = { revision, controller, readers:0, bytes:0 }
+    entry.job = analyzeFiles(thread.files, id, controller.signal).then(({ files }) => {
+      const previews = new Set()
+      for (const row of files) {
+        entry.bytes += 256 + 2 * (row.path.length + (row.absolutePath?.length || 0))
+        if (row.preview && !previews.has(row.preview)) {
+          previews.add(row.preview)
+          entry.bytes += 2 * row.preview.text.length
+        }
+      }
+      let bytes = 0
+      for (const item of fileCache.values()) bytes += item.bytes
+      for (const [key, item] of fileCache) {
+        if (bytes <= maxFileBytes && fileCache.size <= 64) break
+        if (!item.done && item !== entry) continue
+        bytes -= item.bytes
+        fileCache.delete(key)
+      }
+      entry.done = true
+      return files
+    }).catch(error => {
+      if (fileCache.get(id) === entry) fileCache.delete(id)
+      throw error
+    })
+  }
+  fileCache.delete(id)
+  fileCache.set(id, entry)
+  entry.readers++
+  function release() {
+    if (--entry.readers === 0 && !entry.done) entry.controller.abort()
+  }
+  signal?.addEventListener('abort', release, {once:true})
+  try {
+    const rows = await entry.job
+    signal?.throwIfAborted()
+    return rows
+  } finally {
+    signal?.removeEventListener('abort', release)
+    if (!signal?.aborted) release()
+  }
+}
+
+export async function getData({ op, id, request, version, compare, piece, offset = 0 }, signal) {
   if (op === 'sessions' || !threads.has(id) || Date.now() - scanned > 20000) scan()
   if (op === 'sessions') {
     const sessions = Array.from(threads.values(), ({ id, title, time, group }) => ({ id, title, time, group }))
@@ -83,6 +138,19 @@ export async function getData({ op, id, request, version, compare, piece, offset
     return s.size + '-' + Math.floor(s.mtimeMs)
   }).join('.')
   if (op === 'inspect' && version === revision) return { unchanged: true }
+  if (op === 'files') {
+    const rows = await teamFiles(thread, revision, signal)
+    return { files:rows.map(briefFile) }
+  }
+  if (op === 'filePreview') {
+    const index = Number(request), fileIndex = Number(piece)
+    if (!Number.isInteger(index) || !Number.isInteger(fileIndex)) throw new Error('无效的文件记录。')
+    const row = cache?.id === id && cache.version === revision
+      ? (await cache.result).requests[index]?.files[fileIndex]
+      : (await teamFiles(thread, revision, signal)).find(f => f.index === index && f.fileIndex === fileIndex)
+    if (!row) throw new Error('文件记录已变化，请刷新。')
+    return { path:row.path, preview:row.preview || null }
+  }
   if (op === 'agent') {
     // 只保留子线程末次请求的分类，悬停预览不会替换正在浏览的会话缓存。
     if (agentUsage.get(id)?.revision !== revision) {
@@ -107,7 +175,7 @@ export async function getData({ op, id, request, version, compare, piece, offset
   const { snapshots, latest, ...summary } = data
   if (op === 'inspect') {
     const requests = summary.requests.map(r => ({
-      ...r, commands: r.commands.map(({ script, ...brief }) => brief)
+      ...r, files:r.files.map(briefFile), commands: r.commands.map(({ script, ...brief }) => brief)
     }))
     return { ...summary, requests, id, title: thread.title, version: revision }
   }

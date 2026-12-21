@@ -6,7 +6,7 @@
   const slowMs = 10000
   const esc = text => String(text ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
   const duration = ms => ms == null ? '—' : ms < 1000 ? ms+'ms' : ms < 60000 ? (ms/1000).toFixed(1)+'s' : Math.floor(ms/60000)+'m'+Math.floor(ms%60000/1000)+'s'
-  const time = ms => new Date(ms).toLocaleTimeString('zh-CN',{hour12:false})
+  const time = ms => Number.isFinite(ms) ? new Date(ms).toLocaleTimeString('zh-CN',{hour12:false}) : '时间未知'
   const amount = (items,k) => items.reduce((n,x) => n+(x[k] || 0),0)
   const counts = (kinds,items,test) => Object.fromEntries(Object.keys(kinds).map(key=>[key,items.filter(x=>test(x,key)).length]))
   const commandTest = (c,k) => k==='all' || (k==='failed' && c.status==='failed') || (k==='slow' && c.ms>=slowMs) || (k==='bg' && c.bg)
@@ -36,11 +36,12 @@
   function groupFiles(files) {
     const grouped = new Map()
     for (const row of files) {
-      if (!grouped.has(row.path)) grouped.set(row.path,[])
-      grouped.get(row.path).push(row)
+      const key = row.groupPath || row.path
+      if (!grouped.has(key)) grouped.set(key,[])
+      grouped.get(key).push(row)
     }
     return Array.from(grouped,([path,rows])=>({
-      path, display:rows[0].displayPath || path, rows:rows.reverse(), count:rows.length, name:path.split('/').at(-1),
+      path, display:rows[0].displayPath || rows[0].path, rows:rows.reverse(), count:rows.length, name:path.split('/').at(-1),
       added:amount(rows,'added'),removed:amount(rows,'removed'), recent:rows[0].time
     }))
   }
@@ -49,19 +50,160 @@
     const badge = {ps1:'SH',cmd:'SH',sh:'SH',bat:'SH',py:'PY',mjs:'JS',js:'JS',ts:'TS',css:'CSS',json:'{}',md:'MD'}[ext]
     return typeof badge==='string' ? `<i class="act-file-icon" data-ext="${badge}">${badge}</i>` : fileIcon
   }
-  function filesPanel(root, files, state, selected, locate) {
+  // 子会话独立更新。只在团队面板可见时请求文件行，新的一批加载完成后一次替换。
+  function teamLoader(id, root) {
+    const team = {scope:'current', chosen:null, search:'', network:null, cache:new Map(), errors:new Map()}
+    let visible = false, active, lastVersion
+    const versionOf = node => node.fileVersion || [node.time, node.steps, node.status].join(':')
+    const teamVersion = network => network && JSON.stringify([network.missing,
+      network.nodes.filter(node=>node.id !== id).map(node=>[node.id, versionOf(node)])])
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      load()
+    })
+    observer.observe(root)
+    function stop() {
+      active?.abort()
+      active = null
+      team.loading = false
+    }
+    window.stopTeamFiles = stop
+    team.dispose = () => { observer.disconnect(); visible = false; stop() }
+    window.refreshTeamFiles = (thread, network) => {
+      if (thread !== id) return
+      team.network = network
+      load()
+    }
+    team.load = load
+    async function load(retry = false) {
+      if (!visible || team.scope !== 'team') {
+        stop()
+        return
+      }
+      if (active) return
+      if (!retry && lastVersion && teamVersion(team.network) === lastVersion) return
+      const controller = active = new AbortController()
+      const {signal} = controller
+      team.loading = true
+      team.update()
+      try {
+        if (!team.network || retry) team.network = await window.queryLens({op:'network', id}, {signal})
+        if (signal.aborted) return
+        team.error = ''
+        const nodes = team.network.nodes
+        const snapshot = teamVersion(team.network)
+        const next = new Map(), errors = new Map()
+        const queue = nodes.filter(node => node.id !== id)
+        async function worker() {
+          while (!signal.aborted && queue.length) {
+            const node = queue.shift()
+            const old = team.cache.get(node.id)
+            const version = versionOf(node)
+            if (old?.version === version && !team.errors.has(node.id)) {
+              next.set(node.id, old)
+              continue
+            }
+            try {
+              const {files} = await window.queryLens({op:'files', id:node.id}, {signal})
+              next.set(node.id, {version, files:files.map(row => ({...row, threadId:node.id}))})
+            } catch (error) {
+              if (old) next.set(node.id, old)
+              errors.set(node.id, error.message)
+            }
+          }
+        }
+        await Promise.all([worker(), worker()])
+        if (signal.aborted) return
+        lastVersion = snapshot
+        team.cache = next
+        team.errors = errors
+      } catch (error) {
+        if (!signal.aborted) team.error = error.message
+      } finally {
+        if (active === controller) {
+          active = null
+          team.loading = false
+          team.update()
+        }
+      }
+    }
+    return team
+  }
+  function filesPanel(root, files, state, selected, locate, data) {
+    const team = state.team
     root.innerHTML = `<div class="card-head">
         <h2>${folderIcon} 文件活动 <small class="muted" title="终端活动按可辨识路径估算，搜索可含目录及通配符。仅补丁统计行数。"></small></h2>
         ${buttons('filter',fileKinds,state.filter)}
       </div>
-      <div class="act-controls">${search('按路径过滤…',state.search)}${buttons('sort',fileSort,state.sort)}</div>
+      <div class="act-scope">${buttons('scope',{current:'当前会话',team:'整个团队'},team.scope)}
+        <span class="muted" role="status"></span></div>
+      <div class="act-agents">
+        <div class="act-controls">${search('搜索 Agent…',team.search)}
+          <button data-all="yes">全选</button><button data-all="no">清空</button></div>
+        <div class="act-choices"></div>
+      </div>
+      <div class="act-controls act-path">${search('按路径过滤…',state.search)}${buttons('sort',fileSort,state.sort)}</div>
       <div class="act-scroll"></div>`
     const list = root.querySelector('.act-scroll')
-    let limit, visible
+    const picker = root.querySelector('.act-agents')
+    const options = picker.querySelector('.act-choices')
+    const status = root.querySelector('[role=status]')
+    let limit, cutoff, rows, agents
+    function choices() {
+      const needle = team.search.trim().toLowerCase()
+      const top = options.scrollTop
+      options.innerHTML = Array.from(agents, ([id,name]) => {
+        if (!name.toLowerCase().includes(needle)) return ''
+        const checked = !team.chosen || team.chosen.has(id)
+        const error = team.errors.get(id)
+        return `<button data-agent="${esc(id)}" title="${esc(error || name)}" aria-pressed="${checked}">${checked?'✓ ':''}${esc(name)}${error?' ⚠':''}</button>`
+      }).join('') || '<small class="muted">没有匹配的 Agent</small>'
+      options.scrollTop = top
+    }
+    function update() {
+      const grouped = team.scope === 'team'
+      picker.hidden = !grouped
+      for (const button of root.querySelectorAll('[data-scope]')) {
+        const on = button.dataset.scope === team.scope
+        button.classList.toggle('on', on)
+        button.setAttribute('aria-pressed', on)
+      }
+      agents = new Map()
+      rows = files
+      status.textContent = ''
+      if (grouped) {
+        for (const node of team.network?.nodes || []) {
+          const name = !node.parent ? '主 Agent' : node.path?.replace(/^\/root\//,'') || node.title || node.id.slice(-6)
+          agents.set(node.id, name + (node.id === data.id ? ' · 当前' : ''))
+        }
+        if (!agents.has(data.id)) agents.set(data.id,'当前会话')
+        const failed = team.errors.size + (team.network?.missing || 0)
+        status.textContent = team.loading ? '正在同步…' : team.error ? '团队读取失败' :
+          failed ? `${failed} 个未更新` : `${team.chosen ? [...agents.keys()].filter(id=>team.chosen.has(id)).length : agents.size} / ${agents.size} 个 Agent`
+        status.title = team.error || ''
+        if (!team.loading && (failed || team.error)) status.insertAdjacentHTML('beforeend','<button class="act-jump" data-retry>重试</button>')
+        choices()
+        rows = files.concat([...team.cache.values()].flatMap(entry=>entry.files))
+        rows.sort((a,b)=>(a.time || 0)-(b.time || 0))
+      }
+      paint(true)
+    }
     function paint(keepPosition = false) {
       const top = keepPosition ? list.scrollTop : 0
       const needle = state.search.trim().toLowerCase().replaceAll('\\','/')
-      const matching = visible.filter(f=>f.path.toLowerCase().includes(needle))
+      const grouped = team.scope === 'team'
+      const matching = []
+      for (const [key,row] of rows.entries()) {
+        if (grouped && team.chosen && !team.chosen.has(row.threadId)) continue
+        if (row.threadId === data.id ? row.index > limit : cutoff !== Infinity && !(row.time > 0 && row.time <= cutoff)) continue
+        const path = grouped ? row.absolutePath || row.path : row.path
+        if (!path.toLowerCase().includes(needle)) continue
+        // Windows 盘符路径不区分大小写。缺少工作目录的相对路径不跨线程合并。
+        let groupPath = path
+        if (grouped && /^[a-z]:\//i.test(path)) groupPath = path.toLowerCase()
+        else if (grouped && !row.absolutePath && !path.startsWith('/')) groupPath = row.threadId + ':' + path
+        matching.push({...row,key,path,groupPath,displayPath:grouped ? path : row.displayPath})
+      }
       const stats = counts(fileKinds,matching,(row,k)=>k==='all'||row.kind===k)
       selectButtons(root,state,fileKinds,stats)
       const entries = groupFiles(matching.filter(f=>state.filter==='all'||f.kind===state.filter))
@@ -78,24 +220,50 @@
           const n = f.rows.filter(x=>x.kind===kind).length
           return n ? `<span class="act-badge act-${kind}" title="${title} ${n} 次">● ${n}</span>` : ''
         }).join('')
-        const log = f.rows.map(r=>`<button type="button" class="act-log act-jump" data-file="${r.key}" title="查看对应的工具结果">
+        const owners = new Set(f.rows.map(r=>r.threadId))
+        const source = grouped ? (owners.size === 1 ? agents.get(f.rows[0].threadId) : owners.size+' 个 Agent') : ''
+        const log = f.rows.map(r=>`<div class="act-entry">
+          ${grouped ? `<span class="act-author" title="${esc(agents.get(r.threadId))}">${esc(agents.get(r.threadId))}</span>` : ''}
+          <button type="button" class="act-log act-jump" data-file="${r.key}" title="查看对应的工具结果">
           <span class="act-op">${kindLabels[r.op] || fileKinds[r.kind]}</span>
           ${r.status==='failed'?'<span class="act-failed">失败</span>':''}
-          ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>`).join('')
+          ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>
+          <button class="act-jump act-peek" data-peek="${r.key}">预览</button></div>`).join('')
         const split = f.display.lastIndexOf('/') + 1
         return `<details data-key="${esc(f.path)}" ${state.open.has(f.path)?'open':''}>
           <summary>${fileMark(f.name)}<span class="act-name" title="${esc(f.path)}"><span class="muted">${esc(f.display.slice(0,split))}</span>${esc(f.display.slice(split))}</span>
-          ${badges}${delta(f)}<time>${time(f.recent)}</time></summary>
+          ${source ? `<span class="act-author" title="${esc(source)}">${esc(source)}</span>` : ''}${badges}${delta(f)}<time>${time(f.recent)}</time></summary>
           <div class="act-info">${log}</div></details>`
       }).join('') || '<div class="empty">没有匹配的文件活动</div>'
       list.scrollTop = top
     }
-    root.querySelector('input').oninput = e => {state.search = e.target.value; paint()}
+    root.querySelector('.act-path input').oninput = e => {state.search = e.target.value; paint()}
+    picker.querySelector('input').oninput = e => {team.search = e.target.value; choices()}
     root.onclick = e => {
       const button = e.target.closest('button')
       if (!button) return
-      const {file,filter,sort} = button.dataset
-      if (file != null) return locate(files[Number(file)])
+      const {file,peek,filter,sort,agent,scope,all,retry} = button.dataset
+      if (file != null) return locate(rows[Number(file)])
+      if (peek != null) {
+        const row = rows[Number(peek)]
+        return window.previewFile(row, agents.get(row.threadId))
+      }
+      if (retry != null) return team.load(true)
+      if (scope) {
+        team.scope = scope
+        update()
+        return team.load()
+      }
+      if (all || agent) {
+        if (all) team.chosen = all === 'yes' ? null : new Set()
+        else {
+          team.chosen ??= new Set(agents.keys())
+          if (team.chosen.has(agent)) team.chosen.delete(agent)
+          else team.chosen.add(agent)
+        }
+        update()
+        return
+      }
       if (filter) state.filter = filter
       else if (sort) state.sort = sort
       else return
@@ -103,15 +271,17 @@
     }
     function preview(index) {
       const end = index ?? Infinity
-      if (end===limit) return
+      const until = end === Infinity || (following && end === data.requests.length-1) ? Infinity : Date.parse(data.requests[end]?.time)
+      if (end===limit && until===cutoff) return
       limit = end
-      visible = files.filter(f=>f.index<=end)
-      paint(true)
+      cutoff = until
+      if (rows) paint(true)
     }
+    team.update = update
     preview(selected)
+    update()
     return preview
   }
-
   function programsOf(commands) {
     const all = new Map()
     for (const c of commands) {
@@ -279,7 +449,8 @@
     rendered = data
     const same = previous === data.id
     if (!same) {
-      fileState = {filter:'all',sort:'lines',search:'',open:new Set()}
+      fileState?.team.dispose()
+      fileState = {team:teamLoader(data.id,document.getElementById('files')),filter:'all',sort:'lines',search:'',open:new Set()}
       commandState = {filter:'all',sort:'recent',search:'',programSearch:'',open:new Set()}
       previous = data.id
     }
@@ -287,8 +458,8 @@
     for (const r of data.requests) {
       const meta = {index:r.index,turn:r.turn,seq:r.seq}
       const targets = new Map()
-      for (const f of r.files || []) {
-        files.push({...f,...meta,key:files.length,time:f.time||Date.parse(r.time)})
+      for (const [fileIndex,f] of (r.files || []).entries()) {
+        files.push({...f,...meta,threadId:data.id,fileIndex,time:f.time||Date.parse(r.time)})
         if (f.command!=null && !targets.has(f.command)) targets.set(f.command,f.path.split('/').at(-1))
       }
       for (const [i,c] of (r.commands || []).entries()) {
@@ -319,7 +490,7 @@
         } else state.open.delete(box.dataset.key)
       },true)
     }
-    mount('files',fileState,root=>{preview = filesPanel(root,files,fileState,selected,locate)})
+    mount('files',fileState,root=>{preview = filesPanel(root,files,fileState,selected,locate,data)})
     mount('commands',commandState,root=>commandsPanel(root,commands,commandState,jump,locate))
   }
 })();

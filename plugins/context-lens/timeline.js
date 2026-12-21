@@ -322,7 +322,9 @@ function renderBrief(index = selected) {
     ${summary('输入',r.additions.join('、') || '沿用前步',r.additions.some(x=>x.includes('返回'))?'results':'injected')}
     ${summary('回复',[r.reply,...calls].filter(Boolean).join(' · '),'assistant',r.index+1)}
     ${ratioBar(grouped(r.parts),r.input)}${partsList(r)}
+    <button id="estimateDetail" class="totals" title="查看分词方式和差额来源">估算 ${short(r.raw)} · ${esc(r.encoding)}${r.fallback?'（近似）':''} · ${r.input>r.raw?'未归因 '+pct(r.input-r.raw,r.input):r.input<r.raw?'已缩放':'与实测一致'}</button>
     <div class="muted totals">本轮累计输入 ${fmt(sum(items,'input'))} · 输出 ${fmt(sum(items,'output'))} · 峰值 ${short(Math.max(...items.map(x=>x.input)))}</div>`
+  $('estimateDetail').onclick=()=>showDetail(r)
   $('prev').onclick=()=>selectRequest(selected-1)
   $('next').onclick=()=>selectRequest(selected+1)
   $('brief').querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>{

@@ -113,3 +113,23 @@
   .act-scroll summary,.act-scroll summary:before,.act-program,.act-log,.act-summary button{transition:none}
 }
 
+.act-scope,.act-entry,.act-choices{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.act-scope{margin:8px 0;font-size:12px}
+#files .act-scope .seg{margin-left:0}
+.act-scope [role=status]{margin-left:auto}
+.act-agents{background:var(--soft);border-radius:6px;padding:6px}
+.act-agents .act-controls{margin:0 0 5px}
+.act-agents button{border:1px solid var(--line);font-size:12px;line-height:1.5;padding:1px 6px;border-radius:5px;white-space:nowrap}
+.act-choices{max-height:88px;overflow:auto;scrollbar-width:thin}
+.act-choices button,.act-author{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:100%}
+.act-choices [aria-pressed=true],.act-author{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--panel));border-color:color-mix(in srgb,var(--blue) 40%,var(--line))}
+.act-author{padding:1px 5px;border-radius:4px;font-size:11px;max-width:25%}
+.act-entry .act-log{flex:1 1 auto;flex-wrap:wrap;align-items:center;width:auto;min-width:0}
+.act-entry .act-peek{color:var(--blue)}
+#files .act-entry .act-log:hover{background:var(--soft);color:var(--text)}
+@container (max-width:395px){
+  #files .act-agents input{flex-basis:0}
+  #files .act-entry .act-author{max-width:100%}
+  #files .act-scroll summary{flex-wrap:wrap}
+  #files .act-name{min-width:35%}
+}

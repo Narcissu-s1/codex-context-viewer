@@ -1,4 +1,4 @@
-// 仅在升级分词器时运行。复制 o200k_base 用到的模块和原许可证，供离线安装。
+// 仅在升级分词器时运行。复制两种编码 用到的模块和原许可证，供离线安装。
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { dirname, join, relative, isAbsolute } from 'node:path'
@@ -18,6 +18,7 @@ const hooks = registerHooks({
   }
 })
 await import('gpt-tokenizer/encoding/o200k_base')
+await import('gpt-tokenizer/encoding/cl100k_base')
 hooks.deregister()
 for (const path of files) {
   const output = join(target, path)

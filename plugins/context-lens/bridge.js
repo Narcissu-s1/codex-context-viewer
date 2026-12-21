@@ -1,12 +1,12 @@
 (() => {
   if (window.parent === window) {
     window.lensThread = Promise.resolve(new URLSearchParams(location.search).get('thread'));
-    window.queryLens = async (args) => {
+    window.queryLens = async (args, { signal } = {}) => {
       const params = new URLSearchParams();
       for (const [name, value] of Object.entries(args)) {
         if (value != null) params.set(name, value);
       }
-      const response = await fetch('/api?' + params, { cache: 'no-store' });
+      const response = await fetch('/api?' + params, { cache: 'no-store', signal });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '读取会话失败');
       return data;
@@ -62,7 +62,7 @@
 
   const ready = call('ui/initialize', {
     protocolVersion: '2026-01-26',
-    appInfo: { name: 'codex-context-viewer', version: '1.5.1' },
+    appInfo: { name: 'codex-context-viewer', version: '1.7.0' },
     appCapabilities: {},
   }).then(() => {
     send({ method: 'ui/notifications/initialized' });
@@ -71,10 +71,12 @@
   });
   ready.catch(() => resolveThread(null));
 
-  window.queryLens = async (args) => {
+  window.queryLens = async (args, { signal } = {}) => {
     await ready;
+    signal?.throwIfAborted();
     const params = Object.fromEntries(Object.entries(args).filter(([, value]) => value != null));
     const result = await call('tools/call', { name: 'lens_query', arguments: params });
+    signal?.throwIfAborted();
     if (result.isError) throw new Error(result.content?.[0]?.text || '读取会话失败');
     return result.structuredContent;
   };

@@ -87,18 +87,80 @@
         "web.mjs",
         "mcp.mjs"
       ]
+    },
+    "5a80e44ec7248f1a118066d7a6e5a9908072def2": {
+      "title": "团队文件活动汇总",
+      "status": "已对齐",
+      "evidence": "复用委派树，按工作目录和路径合并操作，跳过继承记录。选中历史步骤时按时间对齐其他线程。",
+      "plan": "保留 Codex 日志适配和单会话入口。",
+      "accept": "20 个线程共 1,255 条文件记录逐条核对请求索引及路径，模拟双线程检查合并与历史截断。",
+      "files": [
+        "activity.js",
+        "activity.mjs",
+        "analyze.mjs",
+        "network.mjs"
+      ]
+    },
+    "9959af418f178a66325cba70a6338288fb995276": {
+      "title": "文件操作的 Agent 归属和筛选",
+      "status": "已对齐",
+      "evidence": "提供 Agent 搜索、多选、来源标签和跨会话请求定位。",
+      "plan": "保留 Codex 日志适配和单会话入口。",
+      "accept": "380px 真实会话筛选子线程后，成功跳到来源请求及下一步工具返回。",
+      "files": [
+        "activity.js",
+        "activity.css",
+        "panel.js"
+      ]
+    },
+    "e734a85599d38f1167fb95d61addd907f8799460": {
+      "title": "按需加载团队文件活动",
+      "status": "已对齐",
+      "evidence": "可见时使用轻量提取，不分词。按线程版本复用结果，限制缓存并支持失败重试。网页支持中止，内嵌面板停止后续派发并忽略过期响应。",
+      "plan": "保留 Codex 日志适配和单会话入口。",
+      "accept": "模拟 19 个子线程中一个读取失败，重试仅增加一次文件查询，所有线程恢复。",
+      "files": [
+        "activity.js",
+        "analyze.mjs",
+        "service.mjs",
+        "network.js",
+        "network.mjs",
+        "bridge.js",
+        "web.mjs"
+      ]
+    },
+    "cf1122eacfb420c0bcb62452fa4734b59e44b35d": {
+      "title": "侧栏文件预览（历史日志适配）",
+      "status": "已对齐",
+      "evidence": "在面板内展示当时的命令返回或补丁，保留来源请求跳转。不打开磁盘当前版本。",
+      "plan": "保留 Codex 日志适配和单会话入口。",
+      "accept": "网页与 380px 深色内嵌测试均可打开预览，文件列表和会话概览不携带预览正文。",
+      "files": [
+        "panel.js",
+        "panel.css",
+        "activity.mjs",
+        "service.mjs",
+        "mcp.mjs"
+      ]
     }
   },
   "reviewed_files": {
-    "stats.js": "6bc4ba0f275ec1196ea84e0818d78bb247ce10e11f80427da4fd435c662d3b53",
+    "stats.js": "46d83552a1ae5bffca074067b7219c36291f47c9ca121036183df59eb383d4b4",
     "stats.css": "cd841024e3d26588ad4966c1a459d61262293828aa1cf072daedba9ba76f8c98",
-    "browser.js": "1831c7e6a7e8d9af8395a0ba93cd3ca840a6753c4f1eda34f2eaf2d301df3a74",
+    "browser.js": "c6907a28f8fafb9a2daccc1f37fdaba21f9c71ca6f13e70b8988cb2e4a2bb9fe",
     "browser.css": "9126f3a5bf0bc8f1031e46e4c6d2bfc91344ffc42330c000f34b7e541809bc13",
-    "activity.js": "04712c1455483eca4c621f9c4097c1d5bff2636fbcc617f2b4fe469ebd9c62db",
-    "panel.js": "33a13d8abbe9e82571f23137aeafb50f44872a79fdbbb4bc34e985da5b7a0127",
-    "timeline.js": "dfceeff6a47b50e3f3ef3cfc0f50679e0bab5e95706d3ba287e93b5d57a9f75d",
-    "service.mjs": "fcde2cd8ee4966f2e4f9d135fac569958613395fa589e824398b02329b72ab33",
-    "web.mjs": "3067f128f81fe863d23a77541aaf67aa18c550f261406c91e72c28cee571ece2",
-    "mcp.mjs": "b39c11233f174db52a10e59585e4aca4a9b3eca081580bd1b4fb80cf48c456a6"
+    "activity.js": "54eefcb6b2f6af81f09032dcf22c37287158a22b2013d5155d45229b45f205ea",
+    "panel.js": "b09af5f695da35beb266dcb19c1483e04ede48805caa854d133b2bb0abc9be22",
+    "timeline.js": "6da324ebc0aa82b80a7fae1f75f4d892624a304876140a91150db0c96c921eab",
+    "service.mjs": "f3800d833f1b6035b73be4359eb9d704d7a0a9813ecf7410e9081cfdf487ce46",
+    "web.mjs": "8c2e01f16b34c289877c7c3bff853bdcd164de4856b57c81a6d2d8576f252771",
+    "mcp.mjs": "000fe28301bc26dc1c05babc2df7e17f16b9684dacbb37a97b6958e1dc8ef203",
+    "activity.mjs": "c543d65b08a187d49706ae6f8852953af68e22fb9e46740920e06eadcd1663a1",
+    "analyze.mjs": "ed203ad4a4b45c28a426ea976603f9555f27efb701f2579a6b7b3ac78cca91b2",
+    "network.mjs": "3eec16eebda51a00a6e898ceac23d9a0260e6b5e8789bd22fe08c81b12886225",
+    "activity.css": "a370f31ef18c971daa5be38994fbc6753f8c832fc9b79aeecbfa189f528d2e07",
+    "network.js": "f66cafe637ee55f52a4db4a9b1c92c90b54c92e7be73af06ee0da8c9dee36604",
+    "bridge.js": "a22dbdb84ffe2d62e597ef307dd232afccdf889c72939e2e3b493dd2111ba893",
+    "panel.css": "48b6bbf7ab4948ee321261392214416da5b5798d7c06ad3f20eba917242620d9"
   }
 }

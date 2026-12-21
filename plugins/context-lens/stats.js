@@ -5,11 +5,13 @@
     definitions: ['工具定义', '#ff9900', '工具说明及可使用的接口清单'],
     user: ['用户消息', '#00c85c', '用户输入的可见文本'],
     injected: ['注入内容', '#b445ff', '项目指令、记忆、压缩摘要和子代理消息'],
-    skill: ['技能目录与注入', '#ff6900', '包含目录展示，不能据此认定 Skill 已执行'],
+    catalog: ['技能目录', '#ba7d26', '可用 Skill 列表，列出不代表实际调用'],
+    skill: ['技能注入', '#ff6900', '注入的 Skill 正文及已识别的技能文件读取结果'],
+    image: ['图片', '#168aa9', '按图片尺寸、细节等级与模型规则估算，含历史重放'],
     tools: ['工具调用', '#00b9a6', '输入中的工具调用、返回以及输出中生成的调用参数'],
     thinking: ['模型思考', '#9051ff', '已记录的推理输出，属于输出用量的一部分'],
     reply: ['模型回复', '#ff2990', '历史助手消息，以及扣除已记录推理和工具参数后的输出'],
-    other: ['未归因', '#91a1bd', '无法从可见文本归类的输入和压缩输出']
+    other: ['未归因', '#91a1bd', '实测输入与可见内容估值的正差额，以及无法拆分的压缩输出']
   }
   const timeKinds = {
     wait: ['模型等待', '#2c80ff', '请求准备完毕至第一个可定位的模型内容块'],
@@ -195,7 +197,7 @@
     const totals = Object.create(null)
     const keys = {
       system:'system', definitions:'definitions', user:'user', rules:'injected', memory:'injected',
-      summary:'injected', agent:'injected', skill:'skill', catalog:'skill', calls:'tools',
+      injected:'injected', summary:'injected', agent:'injected', skill:'skill', catalog:'catalog', image:'image', calls:'tools',
       results:'tools', assistant:'reply', other:'other'
     }
     const inputs = {}

@@ -22,7 +22,9 @@ createServer(async (req, res) => {
         return
       }
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      const data = await getData(Object.fromEntries(url.searchParams))
+      const controller = new AbortController()
+      res.once('close', () => controller.abort())
+      const data = await getData(Object.fromEntries(url.searchParams), controller.signal)
       res.end(JSON.stringify(data))
     } else if (url.pathname === '/health') {
       res.end('context-lens')

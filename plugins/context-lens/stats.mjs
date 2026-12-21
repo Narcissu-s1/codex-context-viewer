@@ -1,4 +1,4 @@
-import { countTokens } from './vendor/gpt-tokenizer/esm/encoding/o200k_base.js'
+import { tokens } from './tokenizer.mjs'
 
 const tools = new Set(['CommandExecution', 'McpToolCall', 'Extension', 'WebSearch', 'FileChange', 'ImageView', 'CollabAgentToolCall'])
 
@@ -10,7 +10,7 @@ function callOutput(events, request) {
   for (const { type, payload: p } of events) {
     if (type !== 'response_item' || p.role !== 'assistant' || !Array.isArray(p.content)) continue
     for (const block of p.content) {
-      if (typeof block.text === 'string') messages += countTokens(block.text, { disallowedSpecial: new Set() })
+      if (typeof block.text === 'string') messages += tokens(block.text, request.encoding)
     }
   }
   return Math.max(0, available - messages)

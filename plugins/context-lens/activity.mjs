@@ -137,6 +137,23 @@ function shellRecord(item, payload) {
   return {cmd,files:[...files.values()]}
 }
 
+// 团队中不同工作目录的同名文件不能合并。保留原始短路径用于显示。
+function absolutePath(path, cwd) {
+  const name = path.replace(/^~(?=\/|$)/, home)
+  cwd = (cwd || '').replace(/^~(?=\/|$)/, home)
+  const style = /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(cwd || name) ? win32 : posix
+  if (!style.isAbsolute(name) && !style.isAbsolute(cwd)) return
+  return filePath(style.resolve(cwd, name))
+}
+
+function previewOf(text, label) {
+  if (typeof text !== 'string' || !text) return
+  // 长字符串的切片可能把完整命令输出保留在缓存中。
+  const truncated = text.length > 24000
+  if (truncated) text = Buffer.from(text.slice(0, 24000)).toString()
+  return { label, text, truncated }
+}
+
 export function activityFor(events, cwd) {
   const commands = [], files = [], seen = new Set()
   const outputs = new Map()
@@ -146,7 +163,12 @@ export function activityFor(events, cwd) {
     const row = shellRecord(item,p)
     row.cmd.callId = callId
     const command = commands.push(row.cmd)-1
-    for (const file of row.files) files.push({...file,command,callId,time:p.started_at_ms})
+    const preview = previewOf(item.aggregated_output, '命令返回 · 可能包含多个文件')
+    const base = item.cwd && typeof item.cwd === 'string' ? absolutePath(item.cwd, cwd) : cwd
+    for (const file of row.files) {
+      const absolute = absolutePath(file.path, base)
+      files.push({...file,command,callId,time:p.started_at_ms,absolutePath:absolute,preview})
+    }
   }
   for (const {type,payload:p} of events) {
     if (type === 'response_item') {
@@ -171,7 +193,10 @@ export function activityFor(events, cwd) {
         const path = filePath(change.move_path || file)
         if (!path) continue
         const failed = /fail|denied|declin|cancel/i.test(item.status)
-        files.push({kind:'write',path,op:change.type,callId,time:p.started_at_ms,status:failed?'failed':'ok',...(!failed && changes(change))})
+        const label = change.type === 'add' ? '新增内容' : change.type === 'delete' ? '删除内容' : '补丁'
+        const preview = previewOf(change.unified_diff || change.content, failed ? label + ' · 未应用' : label)
+        files.push({kind:'write',path,op:change.type,callId,time:p.started_at_ms,preview,
+          status:failed?'failed':'ok',...(!failed && changes(change))})
       }
     }
   }
@@ -185,12 +210,14 @@ export function activityFor(events, cwd) {
       const code = prelude.match(/(?:Process exited with code |Exit code:\s*)(-?\d+)/i)
       const time = prelude.match(/Wall time:\s*([\d.]+)\s*s/i)
       addCommand({command:args?.cmd || args?.command || '',exit_code:code ? Number(code[1]) : null,
+        cwd:args?.workdir || args?.cwd, aggregated_output:output,
         ms:time ? Math.round(Number(time[1])*1000) : null, background:/Process running with session ID/i.test(prelude)}, {}, call.call_id)
     }
   }
   const workspace = filePath(cwd).replace(/^~(?=\/|$)/, home)
   for (const file of files) {
-    const absolute = file.path.replace(/^~(?=\/|$)/, home)
+    file.absolutePath ||= absolutePath(file.path, cwd)
+    const absolute = (file.absolutePath || file.path).replace(/^~(?=\/|$)/, home)
     const relative = workspacePath(absolute, workspace)
     if (relative !== absolute) file.displayPath = relative.replaceAll('\\', '/')
   }

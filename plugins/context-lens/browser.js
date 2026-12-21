@@ -413,7 +413,7 @@ async function renderGroups(state, focus) {
     const badges = state.base < 0 ? '' : badge(itemChange, signed(itemChange)) + badge(change, signedShort(change))
     return `<details class="group" style="--ink:${colors[key][1]}" data-group="${key}" ${key === activeCategory ? 'open' : ''}>
       <summary class="${badges ? 'changed' : ''}"><b>${label(key)}</b><small>${all.length} 项</small>
-      <div class="badges">${badges}</div><span>≈${short(n)}</span><small>${state.info.raw ? Math.round(n / state.info.raw * 100) : 0}%</small></summary>
+      <div class="badges">${badges}</div><span>${key === 'image' && !n ? '未估算' : '≈'+short(n)}</span><small>${state.info.raw && (key !== 'image' || n) ? Math.round(n / state.info.raw * 100) : 0}%</small></summary>
       </details>`
   }).join('')
   for (const box of browseList.querySelectorAll('[data-group]')) {
@@ -473,7 +473,7 @@ function renderBrowseTitle(state) {
   const band = bands.filter(x => x.n).map(x =>
     `<i data-band="${groupKey(x.kind)}" data-part="${groupKey(x.kind)}" style="width:${100 * x.n / info.raw}%;background:${groups[x.kind][1]}" title="${esc(x.label)} · ${fmt(x.n)}"></i>`).join('')
   $('browseTitle').innerHTML = `<div class="split"><b>${title}</b>${r ? '<small>' + stamp(r.time) + '</small>' : ''}
-    <span class="muted estimate" title="按日志中可见文本估算">估算合计 ≈ ${short(info.raw)}</span>
+    <span class="muted estimate" title="可见文本按 ${esc(info.encoding)}${info.fallback ? ' 近似' : ''} 分词，含可估算的图片">估算合计 ≈ ${short(info.raw)}</span>
     <span class="muted">${r ? '实际' : '上次实测'} ${short((r || last).input)}</span></div>
     <div class="ratio">${band}</div>
     ${changes === 'delta' ? `<small>对比${base < 0 ? '空上下文' : ' T' + data.requests[base].turn + ' S' + data.requests[base].seq} · 新增 ${items.filter(x => x.added).length} 项 · 移除 ${removed.length} 项</small>` : ''}`

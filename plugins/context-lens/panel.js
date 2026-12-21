@@ -17,10 +17,10 @@ function icon(name) {
 document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon))
 const colors = {
   system:['系统提示词','#625cff'],definitions:['工具定义','#ff9900'],user:['用户消息','#00bd59'],
-  injected:['注入内容','#ac47ff'],skill:['技能注入','#ff6900'],assistant:['助手消息','#2f80ff'],
-  results:['工具结果','#00b9a6'],other:['未归因','#91a1bd']
+  injected:['注入内容','#ac47ff'],catalog:['技能目录','#ba7d26'],skill:['技能注入','#ff6900'],assistant:['助手消息','#2f80ff'],
+  image:['图片','#168aa9'],results:['工具结果','#00b9a6'],other:['未归因','#91a1bd']
 }
-const aliases = { memory:'injected',rules:'injected',summary:'injected',agent:'injected',catalog:'skill',calls:'assistant' }
+const aliases = { memory:'injected',rules:'injected',summary:'injected',agent:'injected',calls:'assistant' }
 const groupKey = k => aliases[k] || k
 const groups = {...colors}
 for (const [k,v] of Object.entries(aliases)) groups[k] = colors[v]
@@ -100,7 +100,7 @@ function scrollToCard(id) {
   })
 }
 function revealCategory(index, key, piece) {
-  if (key === 'other') return showDetail()
+  if (key === 'other') return showDetail(data.requests[index])
   browserIndex = index
   following = false
   $('follow').classList.remove('on')
@@ -123,16 +123,53 @@ function revealEvent(event) {
   }
   scrollToCard('timeline')
 }
-function openActivityResult(row) {
-  const request = data.requests[row.index]
+async function openActivityResult(row) {
+  if (row.threadId && row.threadId !== data?.id) {
+    await openSession(row.threadId)
+    if (data?.id !== row.threadId) return
+  }
+  const request = data?.requests[row.index]
   if (!request) return
+  const source = row.fileIndex == null ? row : request.files[row.fileIndex]
+  if (!source || (row.path && row.path !== source.path)) return notice('文件记录已变化，请刷新。')
   selectRequest(row.index)
-  const target = row.result || request.commands[row.command]?.result
+  const target = source.result || request.commands[source.command]?.result
   if (target) {
     revealCategory(target.request, groupKey(target.kind), target.piece)
   } else {
     scrollToCard('timeline')
   }
+}
+
+async function previewFile(row, agent) {
+  const id = row.threadId || data.id
+  modal('历史文件活动', `<div class="filePath">${esc(row.absolutePath || row.path)}</div>
+    ${agent ? `<div class="muted fileOwner">${esc(agent)}</div>` : ''}
+    <div class="split"><span class="muted">第 ${row.turn} 轮 · 第 ${row.seq} 步</span>
+    <button id="fileJump">定位到来源请求 ${icon('right')}</button></div>
+    <div id="fileContent">${empty('正在读取日志…')}</div>`)
+  const box = $('fileContent')
+  $('fileJump').onclick = () => { dialog.close(); openActivityResult(row) }
+  try {
+    const result = await queryLens({ op:'filePreview', id, request:row.index, piece:row.fileIndex })
+    if (!dialog.open || !box.isConnected) return
+    if (result.path !== row.path) throw new Error('文件记录已变化，请刷新。')
+    const preview = result.preview
+    if (!preview?.text) {
+      box.textContent = '日志仅记录了这次操作，没有可预览的文本。可定位到来源请求查看上下文。'
+      return
+    }
+    box.innerHTML = `<div class="muted">${esc(preview.label)} · 日志快照${preview.truncated ? ' · 已截断' : ''}</div><pre></pre>`
+    const pre = box.querySelector('pre')
+    if (row.kind === 'write' && /^([+-]|@@)/m.test(preview.text)) {
+      for (const line of preview.text.split('\n')) {
+        const span = document.createElement('span')
+        span.className = line.startsWith('+') ? 'addedLine' : line.startsWith('-') ? 'removedLine' : ''
+        span.textContent = line + '\n'
+        pre.appendChild(span)
+      }
+    } else pre.textContent = preview.text
+  } catch (error) { box.textContent = error.message }
 }
 
 function followLive() {
@@ -249,7 +286,7 @@ function openSession(id, push = true) {
     history.pushState(null,'',url)
   }
   window.scrollTo(0,0)
-  update(id)
+  return update(id)
 }
 if (window.parent === window) {
   window.addEventListener('popstate', () => {
@@ -296,15 +333,22 @@ function checkSkills() {
   search()
   $('lookup').focus()
 }
-async function showDetail() {
-  const r = current()
+async function showDetail(r = current()) {
   modal(`输入来源 · 第 ${r.turn} 轮 #${r.seq}`,empty('正在计算…'))
   try {
     const info = await queryLens({op:'detail',id:data.id,request:r.index})
     if (!dialog.open || $('lookup')) return
-    $('modalBody').innerHTML = `<p>输入 ${fmt(r.input)} · 已缓存 ${fmt(r.cached)} · 未缓存 ${r.cached==null?'—':fmt(r.input-r.cached)}<br>输出 ${fmt(r.output)} · 其中推理 ${fmt(r.reasoning)}<br>${info.reset?'本次从初始记录或压缩快照开始。':'新增列统计上一次请求之后进入上下文的可见文本，包括上次输出及其工具返回。'}${info.scaled?' 可见文本估值超过实测输入，已按比例缩放。':''}${info.media ? ' 含 '+info.media+' 个媒体项，未独立估算媒体用量。':''}</p>
+    const gap = r.input - info.raw
+    const adjustment = gap > 0
+      ? `未归因 <b>${fmt(gap)}</b>（${pct(gap,r.input)}）。日志没有逐项用量，差额可能来自请求封装、未记录内容或估算偏差。`
+      : gap < 0 ? `估值高出 ${fmt(-gap)}，下表已按原值的 ${pct(info.scale,1)} 等比缩小。上下文浏览器保留原值。` : '估算合计与实测输入一致。'
+    const images = info.images ? `图片 ${info.images} 张，估算 ≈ ${fmt(info.imageTokens)} Token${r.model === 'gpt-6.3-astra' ? '，参照 gpt-6-astra 规则' : ''}。` : ''
+    const unknown = info.media - info.images
+    $('modalBody').innerHTML = `<div class="metrics"><span>实测输入 <b>${fmt(r.input)}</b></span><span>可见估算 <b>${fmt(info.raw)}</b></span><span>估算 / 实测 <b>${pct(info.raw,r.input)}</b></span></div>
+      <p>${adjustment}<br>文本分词 · ${esc(info.encoding)}${info.fallback ? '（当前模型无公开映射，使用近似编码）' : ''}<br>${images}${unknown ? unknown+' 个媒体项缺少适用规则或尺寸，未计入估值。' : ''}</p>
+      <p>已缓存 ${fmt(r.cached)} · 未缓存 ${r.cached==null?'—':fmt(r.input-r.cached)}<br>输出 ${fmt(r.output)} · 其中推理 ${fmt(r.reasoning)}<br>${info.reset?'本次从初始记录或压缩快照开始。':'新增列统计上次请求之后进入上下文的内容，包括上次输出及工具返回。'}</p>
       <table><thead><tr><th>来源</th><th>条目</th><th>估算占用</th><th>新增估算</th></tr></thead><tbody>
-      ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
+      ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${x.kind === 'image' && !x.total && !info.scaled ? '—' : fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
   } catch (e) { $('modalBody').textContent = e.message }
 }
 async function chooseSession() {
@@ -335,6 +379,7 @@ async function update(id, force = false) {
   activeId = id
   polling = true
   if (change) {
+    window.stopTeamFiles?.()
     following = true
     filterTurn = 0
     eventKind = '全部'
@@ -440,7 +485,7 @@ $('callScope').onclick = e => {
   $('callList').scrollTop = 0
 }
 $('follow').onclick = followLive
-$('showDetail').onclick = showDetail
+$('showDetail').onclick = () => showDetail()
 document.addEventListener('click',e => {
   const target = e.target.closest('[data-jump]')
   const session = e.target.closest('[data-id]')
@@ -473,9 +518,10 @@ $('live').onclick = () => {
 $('help').onclick = () => modal('统计说明',`
   <b>统计卡片</b><p>左侧色带按累计 Token 展示输入条目和生成内容，右侧按活跃时长排列。两条色带的短刻线都表示轮次结束，悬停可查看轮次和步数。悬停思考、回复或工具调用可对照两张卡，点击色带定位请求。重复输入按同类条目大小分摊，位置对应条目首次出现的步骤。</p>
   <b>时间线和浏览器</b><p>步骤对应一次模型请求，轮次取末次输入。增量按相邻两根柱的分类差值绘制。悬停预览整轮和该步的摘要、上下文与文件，移开还原。点击柱子固定，左右键换步。展开右侧分类只看该类的变化，合上还原。总览可以滚轮缩放，DNA 模式按输入条目原始顺序着色。浏览器单独选择比前步或比前轮，绿色为新增，红色为移除。</p>
-  <b>实测与估算</b><p>当前上下文卡使用最近一次实测输入。浏览器的“当前”包含该请求之后的工具返回和消息，只是下一次输入的可见文本估值。按 o200k_base 估算，超过实测输入时等比缩放。图片、加密摘要和协议差异不能精确拆分。缓存已包含在输入，推理已包含在输出。</p>
+  <b>实测与估算</b><p>当前上下文卡使用最近一次实测输入。浏览器的“当前”包含该请求之后的工具返回和消息，展示下一次输入的可见内容估值。按模型选择 o200k_base 或 cl100k_base，缺少映射时使用前者近似。图片按尺寸和模型规则估算。估值超出实测时等比缩放，缺口列为未归因。点击时间线下的估算按钮查看详情。缓存已包含在输入，推理已包含在输出。</p>
   <b>事件与计时</b><p>输入回落不一定代表剪枝。仅日志明确标记时记录压缩。模型请求与工具按日志时间估算，缺失阶段不拆算。不按未知的代理费率估价。</p>
   <b>功能调用</b><p>Skill 目录只表示可用，实际注入和成功读取另有记录。脚本调用缺少执行证据时标为线索。识别到的技能文件返回归入技能注入。子代理用量单独查看。</p>
+  <b>团队文件活动</b><p>切换到整个团队后可按 Agent 筛选。选中历史步骤时按时间对齐其他线程。展开文件可查看日志中保留的工具输出或补丁，也可跳到来源会话。预览不读取磁盘当前版本。</p>
   <b>本机数据</b><p>只读本机 Codex 会话日志，展开条目时再加载其记录内容。不读取未记录的思考过程，也不会主动访问附件链接。</p>`)
 setInterval(() => {
   if (live && !polling && hover < 0 && !document.hidden && !dialog.open && activeId) update(activeId)

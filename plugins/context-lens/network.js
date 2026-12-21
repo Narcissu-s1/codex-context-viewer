@@ -4,8 +4,10 @@
     ['系统提示词', '#625cff', ['system']],
     ['工具定义', '#ff9900', ['definitions']],
     ['用户消息', '#00c85c', ['user']],
-    ['注入内容', '#b445ff', ['memory', 'rules', 'summary', 'agent']],
-    ['技能注入', '#ff6900', ['catalog', 'skill']],
+    ['注入内容', '#b445ff', ['injected', 'memory', 'rules', 'summary', 'agent']],
+    ['技能目录', '#ba7d26', ['catalog']],
+    ['技能注入', '#ff6900', ['skill']],
+    ['图片', '#168aa9', ['image']],
     ['助手消息', '#2f80ff', ['assistant', 'calls']],
     ['工具结果', '#00b9a6', ['results']],
     ['未归因', '#91a1bd', ['other']],
@@ -156,6 +158,7 @@
     try {
       const network = await window.queryLens({ op: 'network', id: data.id })
       if (ticket !== generation) return
+      window.refreshTeamFiles?.(data.id, network)
       const signature = JSON.stringify(network) + data.version
       if (signature === lastSignature && section.querySelector('.net-summary')) return
       paint(section, data, network, openSession)

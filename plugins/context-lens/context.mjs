@@ -1,27 +1,9 @@
-import { countTokens } from './vendor/gpt-tokenizer/esm/encoding/o200k_base.js'
+import { tokens, tokenizer } from './tokenizer.mjs'
+import { estimateImage } from './images.mjs'
+import { splitMessage } from './segments.mjs'
 import { createHash } from 'node:crypto'
 import { workspacePath } from './activity.mjs'
 import { skillHeaders } from './calls.mjs'
-
-// 只缓存摘要与计数，长会话追加一行时不必重新分词全部工具输出。
-const counts = new Map()
-const specials = { disallowedSpecial: new Set() }
-
-function tokens(text) {
-  if (text.length < 120) return countTokens(text, specials)
-  const key = createHash('sha256').update(text).digest('base64')
-  if (counts.has(key)) return counts.get(key)
-  let n = 0
-  // 避免单段超长文本或无空格的编码串占满分词器内存。
-  for (let start = 0; start < text.length; start += 32000) {
-    const piece = text.slice(start, start + 32000)
-    if (/^[\w+/=]{12000}/.test(piece)) n += Math.round(piece.length * 0.7)
-    else n += countTokens(piece, specials)
-  }
-  if (counts.size >= 15000) counts.delete(counts.keys().next().value)
-  counts.set(key, n)
-  return n
-}
 
 export function messageKind(role, text) {
   if (role === 'assistant') return ['assistant', '助手消息']
@@ -56,12 +38,38 @@ export class Context {
   pieces = []
   names = new Map()
   catalog = new Set()
+  model = ''
+  encoding = 'o200k_base'
   media = 0
+  history = {}
   step = 0
+
+  // 用量记录可能晚于消息，也可能切换模型。旧快照保留当时的分词和图片用量。
+  forModel(model, snap) {
+    const { encoding, fallback } = tokenizer(model)
+    if (encoding !== this.encoding || (this.media && model !== this.model)) {
+      this.parts = {}
+      this.pieces = this.pieces.map(piece => {
+        let next = piece
+        if (piece.image) {
+          const { tokens:n, label } = estimateImage(piece.image, model)
+          next = { ...piece, label, n }
+        } else if (piece.text && encoding !== this.encoding) {
+          next = { ...piece, n:tokens(piece.text, encoding) }
+        }
+        if (next.n) this.parts[next.kind] = (this.parts[next.kind] || 0) + next.n
+        return next
+      })
+      snap = this.snapshot(snap.end)
+    }
+    this.encoding = encoding
+    this.model = model
+    return { ...snap, encoding, fallback }
+  }
 
   add(kind, label, text) {
     if (!text) return
-    const n = tokens(text)
+    const n = tokens(text, this.encoding)
     if (!n) return
     this.parts[kind] = (this.parts[kind] || 0) + n
     const key = createHash('sha256').update(kind).update(text).digest('hex').slice(0, 24)
@@ -78,7 +86,11 @@ export class Context {
     const image = c.image_url?.url || c.image_url || c.url
     const url = typeof image === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image) ? image : null
     const key = createHash('sha256').update(String(image || this.media)).digest('hex').slice(0, 24)
-    this.pieces.push({ kind, key, step:this.step, label:url ? '图片附件' : '媒体附件', n:0, url })
+    const block = c.type.includes('image') ? c : null
+    if (block) kind = 'image'
+    const { tokens:n, label } = block ? estimateImage(block, this.model) : { tokens:0, label:'媒体附件' }
+    if (n) this.parts[kind] = (this.parts[kind] || 0) + n
+    this.pieces.push({ kind, key, step:this.step, label, n, url, image:block })
   }
 
   ingest(p) {
@@ -94,6 +106,11 @@ export class Context {
       for (const c of Array.isArray(p.content) ? p.content : [p.content]) {
         const text = typeof c === 'string' ? c : c?.text
         if (text) {
+          const segments = p.type === 'message' && splitMessage(p.role, text)
+          if (segments) {
+            for (const part of segments) this.add(part.kind, part.label, part.text)
+            continue
+          }
           const [kind, label] = p.type === 'agent_message' ? ['agent', '子代理消息'] : messageKind(p.role, text)
           this.add(kind, label, text)
         } else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, p.role === 'user' ? 'user' : 'assistant')
@@ -139,8 +156,18 @@ export class Context {
     }
   }
 
-  snapshot() {
-    return { parts: { ...this.parts }, pieces: this.pieces, end: this.pieces.length, media: this.media }
+  snapshot(end = this.pieces.length) {
+    const parts = { ...this.parts }
+    let media = this.media
+    for (let i = end; i < this.pieces.length; i++) {
+      const { kind, n, text } = this.pieces[i]
+      if (!text) media--
+      if (n) {
+        parts[kind] -= n
+        if (!parts[kind]) delete parts[kind]
+      }
+    }
+    return { parts, pieces:this.pieces, end, media, history:this.history, ...tokenizer(this.model) }
   }
 }
 
@@ -158,17 +185,19 @@ export function attribute(snapshot, input) {
     used = sum
   }
   if (input > used) parts.other = input - used
-  return { parts, scale }
+  return { parts, scale, raw }
 }
 
 export function explain(snap, prev, input) {
-  const { parts, scale } = attribute(snap, input)
-  const reset = !prev || prev.pieces !== snap.pieces
+  const { parts, scale, raw } = attribute(snap, input)
+  const reset = !prev || prev.history !== snap.history
   const from = reset ? 0 : prev.end
+  let images = 0, imageTokens = 0
   const groups = new Map()
   for (let i = 0; i < snap.end; i++) {
     const piece = snap.pieces[i]
     const { kind, n } = piece
+    if (piece.image && n) { images++; imageTokens += n }
     const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
     const key = kind + ':' + label
     const item = groups.get(key) || { kind, label, count: 0, total: 0, added: 0 }
@@ -177,9 +206,22 @@ export function explain(snap, prev, input) {
     if (i >= from) item.added += n
     groups.set(key, item)
   }
-  const items = [...groups.values()].map(g => ({ ...g, total: Math.round(g.total * scale), added: Math.round(g.added * scale) }))
+  // 按分类分配取整余数，保证明细合计与时间线一致。
+  const remaining = { ...parts }
+  const weights = { ...snap.parts }
+  const items = []
+  for (const group of groups.values()) {
+    const { kind, total, added } = group
+    if (total) {
+      group.total = Math.round(remaining[kind] * total / weights[kind])
+      group.added = Math.round(group.total * added / total)
+      remaining[kind] -= group.total
+      weights[kind] -= total
+    }
+    items.push(group)
+  }
   if (parts.other) items.push({ kind: 'other', label: '未归因', total: parts.other, added: null, count: null })
-  return { items: items.sort((a,b) => b.total - a.total), reset, media: snap.media, scaled: scale < 1 }
+  return { items: items.sort((a,b) => b.total - a.total), reset, media:snap.media, images, imageTokens, raw, scale, encoding:snap.encoding, fallback:snap.fallback }
 }
 // 比较文本指纹和出现次数。压缩后被保留的同一条消息不会重新计作新增。
 export function browse(snap, previous) {
@@ -212,7 +254,7 @@ export function browse(snap, previous) {
       removed.push({ ...entry(previous.pieces[i], i), removed:true })
     }
   }
-  return { items, removed, raw: items.reduce((sum,x) => sum + x.n, 0), media:snap.media }
+  return { items, removed, raw: items.reduce((sum,x) => sum + x.n, 0), media:snap.media, encoding:snap.encoding, fallback:snap.fallback }
 }
 
 export function readPiece(snap, index, offset) {

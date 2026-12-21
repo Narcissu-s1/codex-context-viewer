@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { createZstdDecompress } from 'node:zlib'
 import { createInterface } from 'node:readline'
 import { Context, attribute, messageKind } from './context.mjs'
+import { splitMessage } from './segments.mjs'
 import { extractCalls } from './calls.mjs'
 import { activityFor } from './activity.mjs'
 import { timingFor } from './stats.mjs'
@@ -12,7 +13,16 @@ function isOutput(p) {
   return p.role === 'assistant' || p.type === 'reasoning' || p.type.endsWith('_call')
 }
 
-export async function analyze(files, id) {
+export function analyze(files, id) {
+  return scan(files, id, false)
+}
+
+// 共用轮次和用量边界，避免团队视图跳转到不同请求。只读文件时不构建上下文、不分词。
+export function analyzeFiles(files, id, signal) {
+  return scan(files, id, true, signal)
+}
+
+async function scan(files, id, filesOnly, signal) {
   const requests = [], turns = [], snapshots = []
   const seen = new Set()
   let context = new Context()
@@ -37,9 +47,13 @@ export async function analyze(files, id) {
 
   function finish() {
     if (pending) {
+      const activity = activityFor(events, context.cwd)
+      pending.files = activity.files
+      if (!filesOnly) pending.commands = activity.commands
+    }
+    if (pending && !filesOnly) {
       pending.calls = extractCalls(events)
       pending.timing = timingFor(events, pending, requests[pending.index - 1])
-      Object.assign(pending, activityFor(events, context.cwd))
       const summaries = []
       for (const { type, payload } of events) {
         if (type !== 'response_item' || !payload.type.endsWith('_call')) continue
@@ -49,8 +63,8 @@ export async function analyze(files, id) {
       if (summaries.length) pending.callSummaries = summaries
       const replies = events.filter(e => e.type === 'response_item' && e.payload.role === 'assistant')
       pending.reply = shortTitle(replies.flatMap(e => e.payload.content || []).map(c => c.text).filter(Boolean).join(' '))
-      pending = null
     }
+    pending = null
     events = []
     before = null
   }
@@ -60,20 +74,28 @@ export async function analyze(files, id) {
     if (!Number.isFinite(u?.input_tokens) || (p.response_id && seen.has(p.response_id))) return
     if (p.response_id) seen.add(p.response_id)
     if (!turn || (p.turn_id && turn.id !== p.turn_id)) begin(p.turn_id)
-    const snap = before || context.snapshot()
-    const { parts } = attribute(snap, u.input_tokens)
+    const position = { index: requests.length, turn: turn.n, seq: ++turn.count, time }
+    if (filesOnly) {
+      pending = position
+      requests.push(pending)
+      return
+    }
+    model = p.model || model || ''
+    const snap = context.forModel(model, before || context.snapshot())
+    const { parts, raw } = attribute(snap, u.input_tokens)
     const last = snapshots.at(-1)
-    const start = last?.pieces === snap.pieces ? last.end : 0
+    const start = last?.history === snap.history ? last.end : 0
     if (last?.pieces !== snap.pieces) tracks.push([])
     const track = tracks.at(-1)
     indexResults(snap.pieces, start, snap.end)
     const additions = new Set()
     const injections = []
-    for (let i = start; i < snap.end; i++) {
+    for (let i = last?.pieces === snap.pieces ? start : 0; i < snap.end; i++) {
       const piece = snap.pieces[i]
-      const labeled = ['calls','results','skill','rules','memory','summary','agent'].includes(piece.kind)
+      const labeled = ['calls','results','skill','rules','memory','summary','agent','injected'].includes(piece.kind)
       const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
       track.push(labeled ? [piece.kind, piece.n, label] : [piece.kind, piece.n])
+      if (i < start) continue
       additions.add(label)
       if (['rules','catalog','memory','skill','summary'].includes(piece.kind) ||
           (piece.kind === 'system' && piece.label === '工作环境')) {
@@ -81,7 +103,7 @@ export async function analyze(files, id) {
       }
     }
     pending = {
-      index: requests.length, turn: turn.n, seq: ++turn.count, time, model: p.model || model || '',
+      ...position, model, raw, encoding:snap.encoding, fallback:snap.fallback,
       input: u.input_tokens, cached: u.cached_input_tokens ?? null,
       output: u.output_tokens ?? 0, reasoning: u.reasoning_output_tokens ?? null,
       limit: limit || null, parts, source, compressed, compact: false, calls: [],
@@ -93,7 +115,8 @@ export async function analyze(files, id) {
   }
 
   for (const file of files) {
-    const stream = createReadStream(file)
+    signal?.throwIfAborted()
+    const stream = createReadStream(file, { signal })
     const source = file.endsWith('.zst') ? stream.pipe(createZstdDecompress()) : stream
     if (stream !== source) stream.on('error', error => source.destroy(error))
     const lines = createInterface({ input: source, crlfDelay: Infinity })
@@ -101,6 +124,8 @@ export async function analyze(files, id) {
     for await (const line of lines) {
       if (!line.trim()) continue
       ordinal++
+      // 继承记录只需要检查提前开轮的旧日志，避免解码大量父线程的文本和图片。
+      if (filesOnly && ordinal && ordinal <= inherited && !line.includes('task_started') && !line.includes('session_meta')) continue
       let event
       try { event = JSON.parse(line) } catch { skipped++; continue }
       const { type, payload: p, timestamp } = event
@@ -123,6 +148,7 @@ export async function analyze(files, id) {
       if (type === 'compacted') {
         if (own && (pending || requests.length)) (pending || requests.at(-1)).compact = true
         if (own) finish()
+        if (filesOnly) continue
         for (const name of context.catalog) skillNames.add(name)
         context = Object.assign(new Context(), { cwd: context.cwd })
         context.step = requests.length
@@ -133,11 +159,15 @@ export async function analyze(files, id) {
       }
       if (type === 'response_item') {
         if (own && pending && isOutput(p)) finish()
-        if (own && isOutput(p) && !before) before = context.snapshot()
+        if (own && isOutput(p) && !before) before = filesOnly || context.snapshot()
+        if (filesOnly) {
+          if (own && (p.type.endsWith('_call') || p.type === 'function_call_output')) events.push(event)
+          continue
+        }
         if (p.type === 'message' && p.role === 'user' && own && turn && !turn.title) {
           for (const part of p.content || []) {
             if (part.text && messageKind('user', part.text)[0] === 'user') {
-              turn.title = shortTitle(part.text)
+              turn.title = shortTitle(splitMessage('user', part.text)?.find(x => x.kind === 'user')?.text ?? part.text)
               break
             }
           }
@@ -173,6 +203,7 @@ export async function analyze(files, id) {
           limit = p.model_context_window || limit
           events.push(event)
         } else if (p.type === 'item_completed') {
+          if (filesOnly && !['CommandExecution','FileChange','ImageView'].includes(p.item?.type)) continue
           if (turn && p.item?.type === 'UserMessage' && !turn.title) {
             turn.title = shortTitle(p.item.content?.find(c => c.text)?.text) || ''
           }
@@ -196,8 +227,19 @@ export async function analyze(files, id) {
     }
   }
   finish()
+  signal?.throwIfAborted()
+  if (filesOnly) {
+    const rows = []
+    for (const { files, index, turn, seq, time } of requests) {
+      for (const [fileIndex, row] of files.entries()) {
+        delete row.callId
+        rows.push({ ...row, index, turn, seq, fileIndex, time:row.time ?? Date.parse(time) })
+      }
+    }
+    return { files:rows }
+  }
   for (const name of context.catalog) skillNames.add(name)
-  const latest = context.snapshot()
+  const latest = context.forModel(model || '', context.snapshot())
   const last = snapshots.at(-1)
   indexResults(latest.pieces, last?.pieces === latest.pieces ? last.end : 0, latest.end)
   // 工具结果一般进入下一步输入。按调用 ID 匹配，兼容并行执行和最后一步尚未发送的内容。

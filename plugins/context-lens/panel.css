@@ -167,6 +167,13 @@ em.minus,.gone em{color:var(--red);background:color-mix(in srgb,var(--red) 10%,t
 footer{padding:14px 4px}
 #notice,.empty{text-align:center;padding:32px 10px;font-size:13px;color:var(--muted)}
 dialog{padding:21px;width:min(600px,94vw);color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);max-height:88vh}
+.filePath,.fileOwner{overflow-wrap:anywhere;margin-bottom:6px}
+.filePath{font-weight:600}
+#fileJump{color:var(--accent)}
+#fileContent{margin-top:10px;font-size:13px}
+#fileContent pre{padding:10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);font:12px/1.65 var(--code-font);tab-size:2}
+#fileContent .addedLine{background:color-mix(in srgb,var(--green) 15%,transparent)}
+#fileContent .removedLine{background:color-mix(in srgb,var(--red) 15%,transparent)}
 dialog::backdrop{background:#07181e55}
 dialog>.sectionhead{margin-bottom:14px}
 #modalBody{max-height:68vh;overflow:auto;scrollbar-width:thin;font-size:14px}

@@ -102,14 +102,19 @@ async function summarize(thread) {
 }
 
 async function readThread(thread) {
-  const revision = thread.files.map(f => {
+  const fileVersion = thread.files.map(f => {
     const stat = statSync(f)
-    return f + ':' + stat.size + ':' + stat.mtimeMs
+    return stat.size + ':' + stat.mtimeMs
   }).join('|')
+  const revision = thread.files.join('|') + ':' + fileVersion
   const cached = summaries.get(thread.id)
   if (cached?.revision === revision) return cached.job
   if (summaries.size >= 512) summaries.delete(summaries.keys().next().value)
-  const job = summarize(thread)
+  const job = summarize(thread).then(info => {
+    // 运行中的工具可能只追加了文件记录，此时请求计数仍然不变。
+    info.result.fileVersion = fileVersion
+    return info
+  })
   summaries.set(thread.id, { revision, job })
   try { return await job } catch (error) {
     if (summaries.get(thread.id)?.job === job) summaries.delete(thread.id)

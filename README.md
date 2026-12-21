@@ -101,7 +101,7 @@ codex plugin add codex-context-viewer@codex-context-viewer
 <details>
 <summary><strong>哪些文件被读写过？</strong>　上下文事件与文件活动</summary>
 
-点击左侧事件定位请求。在右侧按路径筛选，展开文件查看读取、写入和搜索记录。文件活动统计到时间线选中的步骤为止。
+点击左侧事件定位请求。在右侧按路径筛选，展开文件查看读取、写入和搜索记录。文件活动统计到时间线选中的步骤为止。切换到「整个团队」后，可多选 Agent，展开同一文件查看各自的操作，点击「预览」查看日志中的命令返回或补丁，也可以跳转到来源请求。
 
 ![Skill 读取和注入事件，以及测试文件和样式表的修改记录](assets/readme/files.png)
 
