@@ -1,3 +1,5 @@
+import { imageUrl } from './media.mjs'
+
 // 只读内嵌图片头，不请求外部 URL，也不解码像素。超长 JPEG 元数据可能遮住尺寸字段。
 function dimensions(url) {
   const prefix = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.exec(url)
@@ -71,11 +73,19 @@ function imageTokens(model, detail, width, height) {
   return base + tile * tiles(width) * tiles(height)
 }
 
-export function estimateImage(block, model) {
-  const url = block.image_url?.url || block.image_url || block.url
+export function imageMetadata(block) {
+  const url = imageUrl(block)
   const [width, height] = dimensions(typeof url === 'string' ? url : '') || []
-  if (!width || !height) return { tokens: 0, label: '图片附件 · 尺寸未知' }
   const detail = block.detail ?? block.image_url?.detail ?? 'auto'
+  return { width, height, detail }
+}
+
+export function estimateImage(block, model) {
+  return estimateFromMetadata(imageMetadata(block), model)
+}
+
+export function estimateFromMetadata({ width, height, detail }, model) {
+  if (!width || !height) return { tokens: 0, label: '图片附件 · 尺寸未知' }
   const name = String(model).replace(/-\d{4}-\d{2}-\d{2}$/, '')
   // 6.3 暂无单独的公开表。采用同系列规则，并在明细保留估算来源。
   const proxy = name === 'gpt-6.3-astra'

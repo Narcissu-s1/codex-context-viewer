@@ -3,7 +3,7 @@
 <p align="center">在 Codex 侧栏逐次查看 Token 用量，核对模型读过哪些 Skill、调用过哪些工具。</p>
 
 <p align="center">
-  <a href="https://github.com/Narcissu-s1/codex-context-viewer/tree/v1.9.0">v1.9.0</a> ·
+  <a href="https://github.com/Narcissu-s1/codex-context-viewer/tree/v1.10.0">v1.10.0</a> ·
   <a href="#安装"><strong>安装</strong></a> ·
   <a href="#更新">更新</a> ·
   <a href="#追踪-token-增量">查用量</a> ·

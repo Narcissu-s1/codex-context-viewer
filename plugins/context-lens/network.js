@@ -21,7 +21,7 @@
   const swatch = color => `<i style="background:${color}"></i>`
   const icon = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="3" r="2"/><circle cx="3" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><path d="M7 5l-3 5m5-5 3 5M5 12h6"/></svg>'
 
-  let generation = 0, lastId, lastSignature, runningOnly = false
+  let active, runningOnly = false
 
   function paint(container, data, network, openSession) {
     const { nodes, missing } = network
@@ -35,7 +35,7 @@
     const selected = runningOnly ? running : nodes
     const known = selected.filter(n => n.input != null)
     const allInput = known.reduce((s,n) => s + n.input, 0)
-    const currentRequest = data.requests.at(-1)
+    const currentRequest = data.last
     const legendFor = parts => categories.map(([name, color, keys]) => ({
       name, color, amount: keys.reduce((n, k) => n + (parts[k] || 0), 0),
     })).filter(c => c.amount)
@@ -145,32 +145,80 @@
     }
   }
 
-  window.renderNetwork = async (data, openSession) => {
-    const section = document.getElementById('network')
-    const ticket = ++generation
-    if (!section || !data?.id) return
-    if (lastId !== data.id) {
-      window.renderTeam(data, null, openSession)
-      lastId = data.id
-      lastSignature = null
-      runningOnly = false
-      section.innerHTML = '<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">正在读取关联会话…</div>'
+  // 文件卡和团队视图共享同一批请求。仅保留当前会话最新一次团队摘要。
+  window.queryTeamNetwork = async id => {
+    const state = active
+    if (!state || state.id !== id) throw new Error('会话已切换')
+    if (!state.job) {
+      const args = {op:'network', id, version:state.network?.version}
+      state.job = window.queryLens(args, {signal:state.controller.signal}).then(result => {
+        if (!result.unchanged) state.network = result
+        return state.network
+      }).finally(() => { state.job = null })
     }
+    return state.job
+  }
+
+  async function refresh(state) {
+    if (state !== active || document.hidden || (!state.visible.size && !window.teamFilesVisible?.())) return
+    const {section, data, openSession} = state
     try {
-      const network = await window.queryLens({ op: 'network', id: data.id })
-      if (ticket !== generation) return
+      const network = await window.queryTeamNetwork(data.id)
+      if (state !== active || data !== state.data) return
       window.refreshTeamFiles?.(data.id, network)
-      const signature = JSON.stringify(network) + data.version
-      if (signature === lastSignature && section.querySelector('.net-summary')) return
+      if (!state.visible.size || document.hidden) return
+      if (network.version && state.painted === network.version && state.revision === data.version) return
       paint(section, data, network, openSession)
       window.renderTeam(data, network, openSession)
-      lastSignature = signature
+      state.painted = network.version
+      state.revision = data.version
     } catch (error) {
-      if (ticket === generation) {
-        window.renderTeam(data, null, openSession)
-        section.innerHTML = `<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">读取失败 · ${esc(error.message)}</div>`
-      }
+      if (state !== active || data !== state.data || !state.visible.size) return
+      state.painted = null
+      window.renderTeam(data, null, openSession)
+      section.innerHTML = `<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">读取失败 · ${esc(error.message)}</div>`
     }
   }
-})();
 
+  window.disposeNetwork = () => {
+    if (!active) return
+    const {section, observer, controller} = active
+    active = null
+    observer.disconnect()
+    controller.abort()
+    section.onclick = section.onmouseover = section.onfocusin = null
+    section.replaceChildren()
+    window.renderTeam(null, null)
+  }
+
+  window.renderNetwork = (data, openSession) => {
+    const section = document.getElementById('network')
+    if (!section || !data?.id) return
+    // 绘图仅使用末次输入，不让事件处理器保留整份旧会话。
+    const last = data.requests.at(-1)
+    const summary = {id:data.id, version:data.version, last:last && {input:last.input,parts:last.parts}}
+    if (active?.id === data.id) {
+      active.data = summary
+      return refresh(active)
+    }
+    window.disposeNetwork()
+    runningOnly = false
+    window.renderTeam(summary)
+    section.innerHTML = '<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">正在读取关联会话…</div>'
+    const state = active = {
+      id:data.id, data:summary, section, openSession, visible:new Set(), controller:new AbortController()
+    }
+    // 两张卡靠近视口时一起读取。进入无请求的团队页时，卡片位于首屏，会立即触发。
+    state.observer = new IntersectionObserver(entries => {
+      const wasVisible = state.visible.size
+      for (const entry of entries) {
+        if (entry.isIntersecting) state.visible.add(entry.target)
+        else state.visible.delete(entry.target)
+      }
+      if (!wasVisible && state.visible.size) refresh(state)
+    }, {rootMargin:'160px 0px'})
+    state.observer.observe(document.getElementById('team'))
+    state.observer.observe(section)
+    document.addEventListener('visibilitychange', () => refresh(state), {signal:state.controller.signal})
+  }
+})()

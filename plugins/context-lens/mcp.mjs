@@ -35,6 +35,11 @@ const tools = [
       properties: {
         op: { type: 'string', enum: queryTypes },
         id: { type: 'string' },
+        initial: { type: 'boolean' },
+        refresh: { type: 'boolean' },
+        group: { type: 'string', enum: ['all', 'main', 'agent'] },
+        query: { type: 'string' },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
         request: { type: 'integer', minimum: 0 },
         version: { type: 'string' },
         piece: { type: 'integer', minimum: 0 },

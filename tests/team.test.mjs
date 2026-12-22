@@ -175,3 +175,16 @@ test('前一轮缺失结束信号时不跨越空档，后续轮次独立计时',
   assert.equal(g.efficiency.wallMs,7000)
   assert.equal(g.efficiency.utilization,7/103)
 })
+
+test('团队摘要版本覆盖子代理独立追加，版本相同无需传输完整网络', async t=>{
+  const {add,threads} = fixture(t)
+  add('root',[meta('root'),spawn(1,'child')])
+  const file = add('child',[meta('child','root'),direct(2,'first',usage(10,1),'model')])
+  const before = await networkFor(threads,'root')
+  assert.deepEqual(await networkFor(threads,'root',before.version),{unchanged:true})
+  appendFileSync(file,jsonl([direct(3,'new',usage(16,2),'model')]))
+  const after = await networkFor(threads,'root',before.version)
+  assert.notEqual(after.version,before.version)
+  assert.equal(after.children.total,29)
+  assert.deepEqual(await networkFor(threads,'root',after.version),{unchanged:true})
+})

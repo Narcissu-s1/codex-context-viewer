@@ -48,7 +48,7 @@ const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</opt
 const empty = text => `<div class="empty">${esc(text)}</div>`
 const main = document.querySelector('main')
 const dialog = $('dialog')
-let data, sessions = [], selected = 0, following = true, live = true
+let data, selected = 0, following = true, live = true
 let scope = 'turn', activeId, generation = 0, polling = false
 let rows = [], allCalls = [], roundMap
 const current = () => data.requests[selected]
@@ -151,7 +151,7 @@ async function previewFile(row, agent) {
   const box = $('fileContent')
   $('fileJump').onclick = () => { dialog.close(); openActivityResult(row) }
   try {
-    const result = await queryLens({ op:'filePreview', id, request:row.index, piece:row.fileIndex })
+    const result = await queryLens({ op:'filePreview', id, request:row.index, piece:row.fileIndex, version:id === data.id ? data.version : undefined })
     if (!dialog.open || !box.isConnected) return
     if (result.path !== row.path) throw new Error('文件记录已变化，请刷新。')
     const preview = result.preview
@@ -275,7 +275,6 @@ function renderSession(change) {
   renderStats(data,jump)
   renderCapacity()
   renderNetwork(data, openSession)
-  if (change) resetBrowser()
   browserIndex = following ? data.requests.length : Math.min(browserIndex, data.requests.length)
   draw(change || (following && followScroll))
 }
@@ -336,7 +335,7 @@ function checkSkills() {
 async function showDetail(r = current()) {
   modal(`输入来源 · 第 ${r.turn} 轮 #${r.seq}`,empty('正在计算…'))
   try {
-    const info = await queryLens({op:'detail',id:data.id,request:r.index})
+    const info = await queryLens({op:'detail',id:data.id,request:r.index,version:data.version})
     if (!dialog.open || $('lookup')) return
     const gap = r.input - info.raw
     const adjustment = gap > 0
@@ -351,59 +350,105 @@ async function showDetail(r = current()) {
       ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${x.kind === 'image' && !x.total && !info.scaled ? '—' : fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
   } catch (e) { $('modalBody').textContent = e.message }
 }
-async function chooseSession() {
-  modal('切换会话',`<div class="filters">${searchField('搜索标题或会话 ID')}<select id="showGroup" aria-label="会话分类"><option value="main">主会话</option><option value="agent">子代理</option><option value="all">全部记录</option></select></div><div id="matches"></div>`)
-  function search() {
-    const q = $('lookup').value.toLowerCase().trim()
-    const group = $('showGroup').value
-    const items = sessions.filter(s => (group==='all' || group===s.group || s.id===activeId && group==='main') && (s.title+' '+s.id).toLowerCase().includes(q))
-    $('matches').innerHTML = items.map(s => `<button class="result ${s.id===activeId?'on':''}" data-id="${s.id}"><span>${esc(s.title)}<br><small>${s.id.slice(0,8)}</small></span><small>${when(s.time,true)}</small></button>`).join('') || empty('没有匹配的会话')
+function chooseSession() {
+  modal('切换会话',`<div class="filters">${searchField('搜索标题或会话 ID')}<select id="showGroup" aria-label="会话分类"><option value="main">主会话</option><option value="agent">子代理</option><option value="all">全部记录</option></select></div>
+    <div id="sessionPages" class="split" hidden><button id="prevPage">上一页</button><small></small><button id="nextPage">下一页</button></div>
+    <div id="matches"></div>`)
+  const field = $('lookup'), group = $('showGroup'), list = $('matches'), pages = $('sessionPages')
+  const limit = 40
+  let ticket = 0, timer
+  async function search(offset = 0, refresh = false) {
+    const key = ++ticket
+    if (!list.isConnected) return
+    try {
+      const result = await queryLens({op:'sessions',id:activeId,group:group.value,query:field.value,offset,limit,refresh})
+      if (key !== ticket || !list.isConnected) return
+      const { sessions, total } = result
+      if (!sessions.length && offset) return search()
+      pages.hidden = total <= limit
+      pages.querySelector('small').textContent = `${offset+1}–${offset+sessions.length} / ${total}`
+      $('prevPage').disabled = offset === 0
+      $('nextPage').disabled = offset + limit >= total
+      $('prevPage').onclick = () => search(offset-limit)
+      $('nextPage').onclick = () => search(offset+limit)
+      list.innerHTML = sessions.map(s => `<button class="result ${s.id===activeId?'on':''}" data-id="${s.id}"><span>${esc(s.title)}<br><small>${s.id.slice(0,8)}</small></span><small>${when(s.time,true)}</small></button>`).join('') || empty('没有匹配的会话')
+      $('modalBody').scrollTop = 0
+    } catch (e) {
+      if (key === ticket) list.textContent = e.message
+    }
   }
-  $('lookup').oninput = search
-  $('showGroup').onchange = search
-  search()
-  $('lookup').focus()
-  try {
-    sessions = (await queryLens({op:'sessions'})).sessions
-    if ($('showGroup')) search()
-  } catch (e) { $('matches').textContent = e.message }
+  field.oninput = () => {
+    ++ticket
+    clearTimeout(timer)
+    timer = setTimeout(search, 140)
+  }
+  group.onchange = () => { clearTimeout(timer); search() }
+  field.focus()
+  search(0, true)
 }
 function notice(text) {
   $('notice').textContent = text
   $('notice').hidden = !text
 }
-async function update(id, force = false) {
-  if (!id) return
-  const change = activeId !== id
+function disposeSession() {
+  clearHover(false)
+  window.disposeActivity?.()
+  window.disposeNetwork?.()
+  data = null
+  allCalls = []
+  rows = []
+  eventRows = []
+  series = []
+  roundMap = null
+  resetBrowser()
+  if ($('browser').classList.contains('expanded')) expandBrowser(false)
+  for (const id of ['tokens','timing','usage','turnPicker','stepPicker','brief','browseTitle','eventList',
+                    'skillSummary','callCounts','callList','footer','skillCount']) $(id).replaceChildren()
+  following = followScroll = true
+  eventKind = '全部'
+  scope = 'turn'
+  focusedCategory = litCategory = null
+  faded.clear()
+  $('callSearch').value = ''
+  $('kind').value = ''
+}
+async function update(id, force = false, initial = false) {
+  if (!id && !initial) return
+  const change = activeId !== id || !data
   const ticket = ++generation
   activeId = id
   polling = true
   if (change) {
-    window.stopTeamFiles?.()
-    following = true
-    filterTurn = 0
-    eventKind = '全部'
-    scope = 'turn'
-    clearHover(false)
-    focusedCategory = litCategory = null
-    followScroll = true
-    faded.clear()
-    data = null
-    $('callSearch').value = ''
-    $('kind').value = ''
+    disposeSession()
     main.hidden = true
     notice('正在分析本地会话…')
-    $('currentTitle').textContent = sessions.find(s => s.id===id)?.title || '正在读取会话'
+    $('currentTitle').textContent = '正在读取会话'
   }
   try {
-    const result = await queryLens({op:'inspect',id,version:force?undefined:data?.version})
+    const result = await queryLens({op:'inspect',id,initial,version:force?undefined:data?.version})
     if (generation !== ticket) return
+    if (result.empty) {
+      activeId = null
+      $('currentTitle').textContent = '选择会话'
+      notice('本机尚未找到 Codex 会话记录。')
+      return
+    }
+    if (initial) {
+      activeId = result.id
+      if (window.parent === window && result.id !== id) {
+        const url = new URL(location.href)
+        url.searchParams.set('thread', result.id)
+        history.replaceState(null, '', url)
+      }
+    }
     if (result.unchanged) {
       if (data?.requests.length) notice('')
       if (data) renderNetwork(data, openSession)
       return
     }
     clearHover(false)
+    if (data?.requests.length && !result.requests.length) disposeSession()
+    if (data?.version !== result.version) browseTracks.clear()
     data = result
     $('currentTitle').textContent = data.title
     main.classList.toggle('teamOnly', !data.requests.length)
@@ -424,23 +469,18 @@ async function update(id, force = false) {
     selected = following ? data.requests.length-1 : Math.min(selected,data.requests.length-1)
     renderSession(change)
   } catch (e) {
-    if (ticket === generation) notice('读取失败 · ' + e.message)
+    if (ticket === generation) {
+      if (change) $('currentTitle').textContent = '选择会话'
+      notice('读取失败 · ' + e.message)
+    }
   } finally {
     if (ticket === generation) polling = false
   }
 }
 async function init() {
   try {
-    const [thread, result] = await Promise.all([lensThread, queryLens({op:'sessions'})])
-    sessions = result.sessions
-    if (!sessions.length) { notice('本机尚未找到 Codex 会话记录。'); return }
-    const preferred = sessions.find(s => s.id === thread) || sessions.find(s => s.group === 'main') || sessions[0]
-    if (window.parent === window && preferred.id !== thread) {
-      const url = new URL(location.href)
-      url.searchParams.set('thread', preferred.id)
-      history.replaceState(null, '', url)
-    }
-    await update(preferred.id)
+    const thread = await lensThread
+    if (!activeId) await update(thread, false, true)
   } catch (e) { notice(e.message) }
 }
 $('kind').innerHTML = option('','全部类型') + Object.entries(kinds).map(([k,v]) => option(k,v)).join('')
@@ -454,6 +494,9 @@ $('callCounts').onclick = e => {
   $('callSearch').value = clear ? '' : b.dataset.name
   filterCalls()
 }
+dialog.addEventListener('close', () => {
+  if (!dialog.open) $('modalBody').replaceChildren()
+})
 $('close').onclick = () => dialog.close()
 $('choose').onclick = chooseSession
 $('eventFilter').onclick = e => {

@@ -16,6 +16,7 @@ const threads = new Map()
 const fileInfo = new Map()
 const agentUsage = new Map()
 let scanned = 0
+let directory
 let cache
 
 function inspectEnds(file, stat) {
@@ -49,7 +50,11 @@ function scan() {
     }
   }
   threads.clear()
-  if (!existsSync(root)) return
+  directory = null
+  if (!existsSync(root)) {
+    fileInfo.clear()
+    return
+  }
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
   for (const f of files) {
     const match = f.name.match(/^rollout-.{19}-([a-f0-9-]{36})(?:_[a-f0-9-]{36})?\.jsonl(?:\.zst)?$/i)
@@ -60,18 +65,42 @@ function scan() {
     thread.files.push(file)
     threads.set(id, thread)
   }
-  for (const t of threads.values()) {
-    t.files.sort()
-    const file = t.files.at(-1)
-    try {
-      const stat = statSync(file)
-      const info = file.endsWith('.zst') ? { time: stat.mtimeMs } : inspectEnds(file, stat)
-      t.time = info.time
-      t.group = info.sub ? 'agent' : t.title ? 'main' : 'other'
-      t.title ||= info.agent || (info.sub ? '子代理 ' : '未命名会话 ') + t.id.slice(0, 8)
-    } catch { threads.delete(t.id) }
-  }
+  const latest = new Set()
+  for (const t of threads.values()) latest.add(t.files.sort().at(-1))
+  for (const file of fileInfo.keys()) if (!latest.has(file)) fileInfo.delete(file)
   scanned = Date.now()
+}
+
+// 已知会话 ID 时只需文件位置，不为每个历史会话打开文件、读取首尾。
+function describe(thread) {
+  const file = thread.files.at(-1)
+  const stat = statSync(file)
+  const info = file.endsWith('.zst') ? { time:stat.mtimeMs } : inspectEnds(file, stat)
+  const group = info.sub ? 'agent' : thread.title ? 'main' : 'other'
+  const title = thread.title || info.agent || (info.sub ? '子代理 ' : '未命名会话 ') + thread.id.slice(0, 8)
+  return { id:thread.id, title, time:info.time, group }
+}
+
+function sessionList() {
+  if (directory) return directory
+  directory = []
+  for (const thread of threads.values()) {
+    try { directory.push(describe(thread)) } catch { /* 文件可能刚被归档 */ }
+  }
+  return directory.sort((a,b) => b.time - a.time)
+}
+
+function listPage({ id, group, query = '', offset = 0, limit }) {
+  const sessions = sessionList()
+  // 兼容已打开的旧版面板。
+  if (limit == null) return { sessions }
+  const needle = query.trim().toLowerCase()
+  const matches = sessions.filter(s =>
+    (!group || group === 'all' || group === s.group || (group === 'main' && s.id === id)) &&
+    (!needle || (s.title + ' ' + s.id).toLowerCase().includes(needle)))
+  const start = Math.max(0, Number(offset) || 0)
+  const size = Math.max(1, Math.min(100, Number(limit) || 50))
+  return { sessions:matches.slice(start, start + size), total:matches.length }
 }
 
 // 团队文件列表独立缓存，避免浏览其他线程时挤掉主会话的上下文快照。
@@ -129,12 +158,17 @@ async function teamFiles(thread, revision, signal) {
   }
 }
 
-export async function getData({ op, id, request, version, compare, piece, offset = 0 }, signal) {
+export async function getData(args, signal) {
+  const { op, request, version, compare, piece, offset = 0 } = args
+  let { id } = args
   if (op === 'version') return checkVersion()
-  if (op === 'sessions' || !threads.has(id) || Date.now() - scanned > 20000) scan()
-  if (op === 'sessions') {
-    const sessions = Array.from(threads.values(), ({ id, title, time, group }) => ({ id, title, time, group }))
-    return { sessions: sessions.sort((a,b) => b.time - a.time) }
+  const refresh = op === 'sessions' ? args.limit == null || args.refresh : !threads.has(id)
+  if (refresh || Date.now() - scanned > 20000) scan()
+  if (op === 'sessions') return listPage(args)
+  if (op === 'inspect' && args.initial && !threads.has(id)) {
+    const sessions = sessionList()
+    if (!sessions.length) return { empty:true }
+    id = (sessions.find(s => s.group === 'main') || sessions[0]).id
   }
   const thread = threads.get(id)
   if (!thread) throw new Error('在本机 sessions 目录中找不到这个会话，请重新选择。')
@@ -144,10 +178,13 @@ export async function getData({ op, id, request, version, compare, piece, offset
     if (network.missing) stats.partial = true
     return stats
   }
-  if (op === 'network') return networkFor(threads, id)
-  const revision = thread.files.map(file => {
+  if (op === 'network') return networkFor(threads, id, version)
+  // 浏览和展开复用面板上这版请求的边界，避免日志刚追加就把“当前”解读成下一步。
+  const pinned = version && cache?.id === id && cache.version === version &&
+    ['browse','detail','piece','command','filePreview'].includes(op)
+  const revision = pinned ? version : thread.files.map(file => {
     const s = statSync(file)
-    return s.size + '-' + Math.floor(s.mtimeMs)
+    return s.size + '-' + s.mtimeMs
   }).join('.')
   if (op === 'inspect' && version === revision) return { unchanged: true }
   if (op === 'files') {
@@ -177,7 +214,8 @@ export async function getData({ op, id, request, version, compare, piece, offset
     return agentUsage.get(id).job
   }
   if (cache?.id !== id || cache.version !== revision) {
-    cache = { id, version: revision, result: analyze(thread.files, id) }
+    const cursor = { state:cache?.id === id ? cache.cursor.state : null }
+    cache = { id, version: revision, cursor, result: analyze(thread.files, id, cursor) }
   }
   const active = cache
   const data = await active.result.catch(error => {
@@ -189,7 +227,7 @@ export async function getData({ op, id, request, version, compare, piece, offset
     const requests = summary.requests.map(r => ({
       ...r, files:r.files.map(briefFile), commands: r.commands.map(({ script, ...brief }) => brief)
     }))
-    return { ...summary, requests, id, title: thread.title, version: revision }
+    return { ...summary, requests, id, title: thread.title || describe(thread).title, version: revision }
   }
   if (op === 'command') {
     const cmd = data.requests[Number(request)]?.commands?.[Number(piece)]

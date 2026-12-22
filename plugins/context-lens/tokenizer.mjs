@@ -1,8 +1,8 @@
-import { countTokens } from './vendor/gpt-tokenizer/esm/encoding/o200k_base.js'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
+let cl100k, o200k
 
 // 对照 OpenAI tiktoken/model.py。没有公开映射时单独标出近似值。
 export function tokenizer(model = '') {
@@ -17,9 +17,10 @@ const counts = new Map()
 const specials = { disallowedSpecial: new Set() }
 
 export function tokens(text, encoding) {
+  // 握手、目录查询和团队摘要不需要词表，第一次精确计数时才加载相应编码。
   const count = encoding === 'cl100k_base'
-    ? require('./vendor/gpt-tokenizer/esm/encoding/cl100k_base.js').countTokens
-    : countTokens
+    ? (cl100k ??= require('./vendor/gpt-tokenizer/esm/encoding/cl100k_base.js').countTokens)
+    : (o200k ??= require('./vendor/gpt-tokenizer/esm/encoding/o200k_base.js').countTokens)
   if (text.length < 120) return count(text, specials)
   const key = encoding + createHash('sha256').update(text).digest('base64')
   if (counts.has(key)) return counts.get(key)

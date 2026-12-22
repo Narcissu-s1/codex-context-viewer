@@ -108,7 +108,12 @@
     if (!root) return
     if (!network?.nodes?.length) {
       root.onclick = root.onchange = null
-      root.innerHTML = '<h2>团队统计</h2><small>暂无可用的团队数据</small>'
+      if (!data) {
+        thread = filters = duplicateJob = null
+        root.replaceChildren()
+        return
+      }
+      root.innerHTML = '<h2>团队统计</h2><small>' + (network === undefined ? '正在读取团队数据…' : '暂无可用的团队数据') + '</small>'
       return
     }
     if (thread !== data.id) {
@@ -134,7 +139,7 @@
     }
 
     // 只有用户展开分析时才读取可见文本。筛选仅改变用量，不触发重复扫描。
-    const version = JSON.stringify([network.missing, nodes.map(n=>[n.id,n.fileVersion])])
+    const version = network.version ?? JSON.stringify([network.missing, nodes.map(n=>[n.id,n.fileVersion])])
     async function loadDuplicates(panel) {
       if (!panel.open || !panel.isConnected) return
       const box = panel.querySelector('.team-duplicates')

@@ -1,6 +1,6 @@
-import { createReadStream } from 'node:fs'
-import { createZstdDecompress } from 'node:zlib'
-import { createInterface } from 'node:readline'
+import { logRecords } from './media.mjs'
+import { createReadStream, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { Context, attribute, messageKind } from './context.mjs'
 import { splitMessage } from './segments.mjs'
 import { extractCalls } from './calls.mjs'
@@ -13,8 +13,8 @@ function isOutput(p) {
   return p.role === 'assistant' || p.type === 'reasoning' || p.type.endsWith('_call')
 }
 
-export function analyze(files, id) {
-  return scan(files, id, false)
+export function analyze(files, id, cursor) {
+  return scan(files, id, false, undefined, cursor)
 }
 
 // 共用轮次和用量边界，避免团队视图跳转到不同请求。只读文件时不构建上下文、不分词。
@@ -22,22 +22,34 @@ export function analyzeFiles(files, id, signal) {
   return scan(files, id, true, signal)
 }
 
-async function scan(files, id, filesOnly, signal) {
-  const requests = [], turns = [], snapshots = []
-  const seen = new Set()
-  let context = new Context()
-  let turn, model, limit, base, before, pending
-  let events = [], skipped = 0, lastTotal, hasRecords = false
-  let compressed = false, effort, provider
-  const tracks = []
-  const results = new Map()
+// 只有活动会话的单个普通日志保留续读位置。核对原始字节前缀可识别同名重写，
+// 无需再次构造旧事件、解码图片或计算历史分词。
+async function resumeLog(file, id, cursor) {
+  const saved = cursor.state
+  cursor.state = null
+  if (saved?.file !== file || saved.id !== id || statSync(file).size <= saved.end) return
+  const hash = createHash('sha256')
+  const prefix = createReadStream(file, { end:saved.end-1, highWaterMark:256*1024 })
+  for await (const chunk of prefix) hash.update(chunk)
+  if (hash.copy().digest('hex') !== saved.hash) return
+  return { ...saved, hash }
+}
+
+async function scan(files, id, filesOnly, signal, cursor) {
+  const resumable = cursor && files.length === 1 && !files[0].endsWith('.zst')
+  const saved = resumable ? await resumeLog(files[0], id, cursor) : null
+  if (cursor && !resumable) cursor.state = null
+  let {requests = [], turns = [], snapshots = [], seen = new Set(), context = new Context(),
+    model, limit, base, skipped = 0, lastTotal, hasRecords = false, compressed = false,
+    effort, provider, tracks = [], results = new Map(), skillNames = new Set()} = saved || {}
+  let turn = turns.at(-1), before, pending
+  let events = []
   function indexResults(pieces, start, end) {
     for (let i = start; i < end; i++) {
       const { callId, kind } = pieces[i]
       if (callId && !results.has(callId)) results.set(callId, { request: requests.length, piece: i, kind })
     }
   }
-  const skillNames = new Set()
 
   function begin(turnId, status = 'running') {
     if (turn && turn.id === turnId) return
@@ -114,14 +126,20 @@ async function scan(files, id, filesOnly, signal) {
     snapshots.push(snap)
   }
 
+  let ordinal, inherited, created
+  const hash = resumable && (saved?.hash || createHash('sha256'))
+  let end = saved?.end || 0, terminated = false
+  const digest = resumable ? { update(chunk) {
+    hash.update(chunk)
+    end += chunk.length
+    terminated = chunk.at(-1) === 10 || chunk.at(-1) === 13
+  } } : undefined
   for (const file of files) {
     signal?.throwIfAborted()
-    const stream = createReadStream(file, { signal })
-    const source = file.endsWith('.zst') ? stream.pipe(createZstdDecompress()) : stream
-    if (stream !== source) stream.on('error', error => source.destroy(error))
-    const lines = createInterface({ input: source, crlfDelay: Infinity })
-    let ordinal = -1, inherited = 0, created
-    for await (const line of lines) {
+    ordinal = saved?.ordinal ?? -1
+    inherited = saved?.inherited || 0
+    created = saved?.created
+    for await (const { line, source } of logRecords(file, signal, {start:end,digest})) {
       if (!line.trim()) continue
       ordinal++
       // 继承记录只需要检查提前开轮的旧日志，避免解码大量父线程的文本和图片。
@@ -155,7 +173,9 @@ async function scan(files, id, filesOnly, signal) {
         for (const name of context.catalog) skillNames.add(name)
         context = Object.assign(new Context(), { cwd: context.cwd })
         context.step = requests.length
-        for (const item of p.replacement_history || []) context.ingest(item)
+        for (const [historyIndex, item] of (p.replacement_history || []).entries()) {
+          context.ingest(item, { ...source, historyIndex })
+        }
         if (!p.replacement_history?.length) context.add('summary', '压缩摘要', p.message)
         compressed = true
         continue
@@ -168,8 +188,8 @@ async function scan(files, id, filesOnly, signal) {
           continue
         }
         if (p.type === 'message' && p.role === 'user' && own && turn && !turn.title) {
-          for (const part of p.content || []) {
-            if (part.text && messageKind('user', part.text)[0] === 'user') {
+          for (const part of Array.isArray(p.content) ? p.content : [p.content]) {
+            if (part?.text && messageKind('user', part.text)[0] === 'user') {
               turn.title = shortTitle(splitMessage('user', part.text)?.find(x => x.kind === 'user')?.text ?? part.text)
               break
             }
@@ -177,14 +197,14 @@ async function scan(files, id, filesOnly, signal) {
         }
         // 旧版本没有把基础指令重写为 developer 消息。
         if (base && p.type === 'message') {
-          if (!p.content?.some?.(c => c.text === base) && !context.parts.system) context.add('system', '基础指令', base)
+          if (!(Array.isArray(p.content) ? p.content : [p.content]).some(c => c?.text === base) && !context.parts.system) context.add('system', '基础指令', base)
           base = null
         }
         context.step = before && !pending ? requests.length + 1 : requests.length
         if (p.type.endsWith('_call_output')) {
           context.skillReads = extractCalls(events).filter(c => c.kind === 'skill' && c.status === 'ok').map(c => c.name)
         }
-        context.ingest(p)
+        context.ingest(p, source)
         if (own) events.push(event)
         continue
       }
@@ -229,6 +249,20 @@ async function scan(files, id, filesOnly, signal) {
       }
     }
   }
+  // 只有用量和工具事件均已结算的完整行才能续读。半行和未完成的请求留给下次全量扫描。
+  if (resumable && terminated && !pending && !before && !events.length) {
+    // 保持旧版返回值不可变。续读只会追加当前轨道，旧轨道和片段内容继续共享。
+    const next = Object.assign(new Context(), context, { pieces:context.pieces.slice() })
+    const nextSnapshots = snapshots.map(s => s.pieces === context.pieces ? {...s,pieces:next.pieces} : s)
+    const nextTracks = tracks.slice()
+    if (tracks.length) nextTracks[tracks.length-1] = tracks.at(-1).slice()
+    cursor.state = {
+      file:files[0], id, end, hash:hash.digest('hex'), ordinal, inherited, created,
+      requests, turns:turns.map(t => ({...t})), snapshots:nextSnapshots, seen, context:next,
+      model, limit, base, skipped, lastTotal, hasRecords, compressed, effort, provider,
+      tracks:nextTracks, results:new Map(results), skillNames
+    }
+  }
   finish()
   signal?.throwIfAborted()
   if (filesOnly) {
@@ -246,11 +280,9 @@ async function scan(files, id, filesOnly, signal) {
   const last = snapshots.at(-1)
   indexResults(latest.pieces, last?.pieces === latest.pieces ? last.end : 0, latest.end)
   // 工具结果一般进入下一步输入。按调用 ID 匹配，兼容并行执行和最后一步尚未发送的内容。
-  for (const r of requests) {
-    for (const row of [...r.files, ...r.commands]) {
-      row.result = results.get(row.callId)
-      delete row.callId
-    }
+  function link({callId, ...row}) {
+    return { ...row, result:results.get(callId) }
   }
-  return { requests, turns, snapshots, latest, tracks, provider, skills: [...skillNames].sort(), skipped }
+  const linked = requests.map(r => ({...r,files:r.files.map(link),commands:r.commands.map(link)}))
+  return { requests:linked, turns, snapshots, latest, tracks, provider, skills: [...skillNames].sort(), skipped }
 }

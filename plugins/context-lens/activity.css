@@ -11,7 +11,9 @@
 .act-controls input:focus,.act-find-program input:focus{outline:1px solid var(--blue)}
 .act-name,.act-preview,.act-program b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .act-name{flex:1;text-align:left}
-.act-scroll,.act-programs{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.act-scroll::before,.act-programs::before{content:'';display:block;height:var(--before,0px)}
+.act-scroll::after,.act-programs::after{content:'';display:block;height:var(--after,0px)}
+.act-scroll,.act-programs{overflow:auto;overflow-anchor:none;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #files .act-scroll{height:303px}
 .act-scroll details{margin:0;font-size:13px;min-width:0}
 .act-scroll summary{cursor:pointer;display:flex;align-items:center;gap:6px;list-style:none;padding:5px 7px;border-radius:5px;min-height:25px}
@@ -58,7 +60,7 @@
 .act-find-program{display:flex;align-items:center;justify-content:space-between}
 .act-find-program input{flex:0 1 44%;font-weight:400;height:24px}
 .act-programs{max-height:190px}
-.act-programs .act-program{--ink:#347dff}
+.act-programs .act-program{--ink:#347dff;margin-top:0}
 .act-programs .act-program:nth-child(5n+1){--ink:#ff8b16}
 .act-programs .act-program:nth-child(5n+2){--ink:#f34392}
 .act-programs .act-program:nth-child(5n+3){--ink:#00c87b}

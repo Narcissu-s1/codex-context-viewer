@@ -4,7 +4,7 @@
     window.queryLens = async (args, { signal } = {}) => {
       const params = new URLSearchParams();
       for (const [name, value] of Object.entries(args)) {
-        if (value != null) params.set(name, value);
+        if (value != null && value !== false) params.set(name, value);
       }
       const response = await fetch('/api?' + params, { cache: 'no-store', signal });
       const data = await response.json();
@@ -62,7 +62,7 @@
 
   const ready = call('ui/initialize', {
     protocolVersion: '2026-01-26',
-    appInfo: { name: 'codex-context-viewer', version: '1.9.0' },
+    appInfo: { name: 'codex-context-viewer', version: '1.10.0' },
     appCapabilities: {},
   }).then(() => {
     send({ method: 'ui/notifications/initialized' });

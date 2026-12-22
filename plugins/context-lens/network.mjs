@@ -1,4 +1,5 @@
 import { usageLedger, taskClock, efficiency, sumUsage } from './team-metrics.mjs'
+import { createHash } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createZstdDecompress } from 'node:zlib'
@@ -9,7 +10,7 @@ const activityRow = /"(?:token_usage_record|turn_context|token_count|task_starte
 
 async function summarize(thread) {
   const result = {
-    id: thread.id, title: thread.title, parent: null, path: '', model: '', effort: '',
+    id: thread.id, title: thread.title || '未命名会话 ' + thread.id.slice(0,8), parent: null, path: '', model: '', effort: '',
     status: 'unknown', time: null, limit: null, input: null, total: 0, steps: 0, ms: 0,
   }
   const children = new Map()
@@ -120,7 +121,7 @@ async function readThread(thread) {
     const stat = statSync(f)
     return stat.size + ':' + stat.mtimeMs
   }).join('|')
-  const revision = thread.files.join('|') + ':' + fileVersion
+  const revision = thread.files.join('|') + ':' + fileVersion + ':' + thread.title
   const cached = summaries.get(thread.id)
   if (cached?.revision === revision) return cached.job
   if (summaries.size >= 512) summaries.delete(summaries.keys().next().value)
@@ -136,7 +137,7 @@ async function readThread(thread) {
   }
 }
 
-export async function networkFor(threads, id) {
+export async function networkFor(threads, id, previousVersion) {
   const family = new Map()
   const missing = new Set()
   async function find(key) {
@@ -180,6 +181,8 @@ export async function networkFor(threads, id) {
     if (parent && (result.parent ? result.parent !== parent : !edge?.started)) return
     visited.add(key)
     const node = { ...result, parent, messages: edge?.messages || 0 }
+    if (!result.parent) node.title = threads.get(key)?.title || '未命名会话 ' + key.slice(0, 8)
+    else node.title ||= '子代理 ' + key.slice(0, 8)
     if (node.status === 'running' && Date.now() - node.time > 300000) node.status = 'stale'
     nodes.push(node)
     // 父日志可能在创建子会话后才补写 started 事件。
@@ -190,10 +193,17 @@ export async function networkFor(threads, id) {
     for (const [child, link] of links) await visit(child, key, link)
   }
   await visit(root, null)
+  // 子会话可独立追加，运行状态也会随时间过期。只比较主日志版本会漏掉这些变化。
+  const hash = createHash('sha256').update(String(missing.size))
+  for (const node of nodes) {
+    hash.update(JSON.stringify([node.id,node.parent,node.title,node.fileVersion,node.status,node.messages]))
+  }
+  const version = hash.digest('base64url')
+  if (previousVersion === version) return { unchanged:true }
   const usage = sumUsage(nodes.map(n => n.usage))
   if (missing.size) usage.partial = true
   return {
-    nodes, missing:missing.size, usage, main:nodes[0]?.usage,
+    version, nodes, missing:missing.size, usage, main:nodes[0]?.usage,
     children:sumUsage(nodes.slice(1).map(n => n.usage)),
     efficiency:efficiency(nodes.flatMap(n => family.get(n.id).intervals))
   }

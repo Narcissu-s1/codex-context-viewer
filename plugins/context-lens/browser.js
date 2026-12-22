@@ -4,6 +4,11 @@ const browseList = $('browseList')
 const browsePrefs = new Map()
 const browseTracks = new Map()
 const systemBlocks = new WeakMap()
+let browserVisible = false
+new IntersectionObserver(([entry]) => {
+  browserVisible = entry.isIntersecting
+  if (browserVisible && data?.requests.length) renderBrowser(previewIndex ?? browserIndex)
+}, {rootMargin:'160px 0px'}).observe($('browser'))
 
 function resetBrowser() {
   ++browseTicket
@@ -190,7 +195,7 @@ async function loadPiece(el) {
   const body = el.querySelector('.bodyText')
   if (body.childElementCount) return
   const request = el.dataset.source === 'old' ? browserState.base : browserState.index
-  const args = { op:'piece', id:data.id, request, piece:Number(el.dataset.piece) }
+  const args = { op:'piece', id:data.id, version:data.version, request, piece:Number(el.dataset.piece) }
   const isSystem = el.classList.contains('systemPiece')
   const more = document.createElement('button')
   body.rawText = ''
@@ -242,6 +247,7 @@ async function loadPiece(el) {
       const result = await pending
       more.remove()
       if (result.image) {
+        if (!el.open || !body.isConnected) return
         const img = new Image()
         img.alt = '记录中的图片'
         img.onload = () => { img.title = img.naturalWidth + ' × ' + img.naturalHeight }
@@ -311,20 +317,29 @@ function renderSystem(box, list) {
       for (const button of controls.querySelectorAll('[data-layout]')) button.classList.toggle('on', b === button)
     }
   }
-  const loaded = contents.loaded = Promise.all(blocks.map(el => loadPiece(el)))
+  async function loadBlocks() {
+    for (let i = 0; i < blocks.length; i += 2) {
+      if (!blocks[i].isConnected) return
+      await Promise.all(blocks.slice(i,i+2).map(el => loadPiece(el)))
+    }
+  }
+  const loaded = contents.loaded = loadBlocks()
   attachCopy(controls.querySelector('.copyPiece'), async () => {
     await loaded
-    const texts = await Promise.all(blocks.filter(el => !el.hidden).map(el => el.querySelector('.bodyText').fullText()))
+    const texts = []
+    for (const el of blocks) {
+      if (!el.hidden && el.isConnected) texts.push(await el.querySelector('.bodyText').fullText())
+    }
     return texts.join('\n\n')
   })
-  loaded.then(() => { if (loaded === contents.loaded) filterSystem(box, list) })
+  loaded.then(() => { if (contents.isConnected && loaded === contents.loaded) filterSystem(box, list) })
 }
 function filterSystem(box, list) {
   const q = box.querySelector('input').value.toLowerCase().trim()
   const rows = box.querySelectorAll('.systemPiece')
   const matching = list.filter((x, i) => {
     const row = rows[i]
-    const text = row.querySelector('.bodyText').rawText
+    const text = row.querySelector('.bodyText').rawText || ''
     row.hidden = ![x.label, text].some(s => s.toLowerCase().includes(q))
     return !row.hidden
   })
@@ -423,7 +438,10 @@ async function renderGroups(state, focus) {
     box.querySelector('summary').onclick = e => {
       e.preventDefault()
       const prev = browseList.querySelector('.group[open]')
-      if (prev) prev.open = false
+      if (prev) {
+        prev.open = false
+        for (const image of prev.querySelectorAll('.bodyText img')) image.closest('details').open = false
+      }
       const open = prev !== box
       box.open = open
       setBrowserFocus(open ? key : null)
@@ -449,14 +467,29 @@ async function browseInfo(index, base) {
   const r = data.requests[index], prev = data.requests[base]
   const cached = r && browseTracks.get(r.track)
   // 同一段历史中，较早请求是已有列表的前缀。滑过相邻柱时直接切片，跨压缩点仍由服务端比对。
-  if (cached && cached.length >= r.end && (!prev || prev.track === r.track)) {
-    const items = cached.slice(0, r.end).map(x => ({ ...x, added:x.i >= (prev?.end || 0) }))
-    return { items, removed:[], raw:sum(items,'n') }
+  if (cached && cached.items.length >= r.end && (!prev || prev.track === r.track)) {
+    browseTracks.delete(r.track)
+    browseTracks.set(r.track, cached)
+    const items = cached.items.slice(0, r.end).map(x => ({ ...x, added:x.i >= (prev?.end || 0) }))
+    return { items, removed:[], raw:sum(items,'n'), encoding:r.encoding, fallback:r.fallback }
   }
   const session = data
-  const info = await queryLens({ op:'browse', id:data.id, request:index, compare:base })
-  if (session === data && r && (browseTracks.get(r.track)?.length || 0) < info.items.length) {
-    browseTracks.set(r.track, info.items)
+  const info = await queryLens({ op:'browse', id:data.id, version:data.version, request:index, compare:base })
+  if (session === data && r && (browseTracks.get(r.track)?.items.length || 0) < info.items.length) {
+    // 已打开的列表由 browserState 单独持有，历史轨道只缓存约 2 MiB 的短摘要。
+    const bytes = info.items.reduce((n,x) => n + 256 + 2*(x.label.length + (x.preview?.length || 0)), 0)
+    const budget = 2 * 1024 * 1024
+    if (bytes <= budget) {
+      browseTracks.delete(r.track)
+      let total = bytes
+      for (const entry of browseTracks.values()) total += entry.bytes
+      for (const [key,entry] of browseTracks) {
+        if (total <= budget) break
+        total -= entry.bytes
+        browseTracks.delete(key)
+      }
+      browseTracks.set(r.track, { items:info.items, bytes })
+    }
   }
   return info
 }
@@ -507,11 +540,12 @@ function retainReaders(previous) {
 }
 async function renderBrowser(index = browserIndex, focus) {
   const ticket = ++browseTicket
+  if (!browserVisible && !focus && following && index === browserIndex && !savedBrowser) return
   const r = data.requests[index], preview = index !== browserIndex
   const turn = (r || data.requests.at(-1)).turn
   const base = compare === 'step' ? index - 1 : roundMap.get(turn)[0].index - 1
   const viewKey = [index, base, compare, changes, dna].join(':')
-  const key = viewKey + ':' + (r ? r.track : data.version)
+  const key = viewKey + ':' + data.version
   $('stepPicker').value = index
   // 悬停使用临时列表。移出时放回原节点，保留展开、筛选、正文格式、搜索和滚动位置。
   if (!preview && savedBrowser) {
@@ -548,6 +582,7 @@ async function renderBrowser(index = browserIndex, focus) {
   }
 }
 browseList.addEventListener('toggle', e => {
+  if (e.target.matches('.piece:not([open])')) e.target.querySelector('.bodyText img')?.remove()
   if (e.target.matches('.piece[open]') && e.target.isConnected) {
     loadPiece(e.target)
     following = false

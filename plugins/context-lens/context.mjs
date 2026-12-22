@@ -1,5 +1,6 @@
 import { tokens, tokenizer } from './tokenizer.mjs'
-import { estimateImage } from './images.mjs'
+import { imageMetadata, estimateFromMetadata } from './images.mjs'
+import { imageKey, imageUrl, readImage } from './media.mjs'
 import { splitMessage } from './segments.mjs'
 import { createHash } from 'node:crypto'
 import { workspacePath } from './activity.mjs'
@@ -52,7 +53,7 @@ export class Context {
       this.pieces = this.pieces.map(piece => {
         let next = piece
         if (piece.image) {
-          const { tokens:n, label } = estimateImage(piece.image, model)
+          const { tokens:n, label } = estimateFromMetadata(piece.image, model)
           next = { ...piece, label, n }
         } else if (piece.text && encoding !== this.encoding) {
           next = { ...piece, n:tokens(piece.text, encoding) }
@@ -81,19 +82,23 @@ export class Context {
     }
   }
 
-  attachment(c, kind) {
+  attachment(c, kind, source, part) {
     this.media++
-    const image = c.image_url?.url || c.image_url || c.url
+    const image = imageUrl(c)
     const url = typeof image === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image) ? image : null
-    const key = createHash('sha256').update(String(image || this.media)).digest('hex').slice(0, 24)
-    const block = c.type.includes('image') ? c : null
+    const key = imageKey(image || this.media)
+    const block = c.type.includes('image') ? imageMetadata(c) : null
     if (block) kind = 'image'
-    const { tokens:n, label } = block ? estimateImage(block, this.model) : { tokens:0, label:'媒体附件' }
+    const { tokens:n, label } = block ? estimateFromMetadata(block, this.model) : { tokens:0, label:'媒体附件' }
     if (n) this.parts[kind] = (this.parts[kind] || 0) + n
-    this.pieces.push({ kind, key, step:this.step, label, n, url, image:block })
+    const piece = { kind, key, step:this.step, label, n, image:block }
+    // 日志中的原图按需取回；直接传入内存消息时保留原有预览能力。
+    if (url && source) piece.source = { ...source, part }
+    else if (url) piece.url = url
+    this.pieces.push(piece)
   }
 
-  ingest(p) {
+  ingest(p, source) {
     if (p.type === 'additional_tools') {
       for (const group of p.tools || []) {
         const entries = group.type === 'namespace' && group.tools ? group.tools : [group]
@@ -103,7 +108,8 @@ export class Context {
         }
       }
     } else if (p.type === 'message' || p.type === 'agent_message') {
-      for (const c of Array.isArray(p.content) ? p.content : [p.content]) {
+      const content = Array.isArray(p.content) ? p.content : [p.content]
+      for (const [part, c] of content.entries()) {
         const text = typeof c === 'string' ? c : c?.text
         if (text) {
           const segments = p.type === 'message' && splitMessage(p.role, text)
@@ -113,12 +119,15 @@ export class Context {
           }
           const [kind, label] = p.type === 'agent_message' ? ['agent', '子代理消息'] : messageKind(p.role, text)
           this.add(kind, label, text)
-        } else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, p.role === 'user' ? 'user' : 'assistant')
+        } else if (c?.type?.includes('image') || c?.type?.includes('audio')) {
+          this.attachment(c, p.role === 'user' ? 'user' : 'assistant', source, part)
+        }
       }
     } else if (p.type.endsWith('_call_output')) {
       const {name:label = '工具', summary} = this.names.get(p.call_id) || {}
       const start = this.pieces.length
-      for (const c of Array.isArray(p.output) ? p.output : [p.output]) {
+      const output = Array.isArray(p.output) ? p.output : [p.output]
+      for (const [part, c] of output.entries()) {
         if (typeof c === 'string' || c?.text) {
           const text = c.text || c
           const headers = this.skillReads?.length
@@ -132,7 +141,7 @@ export class Context {
             }
           }
         }
-        else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, 'results')
+        else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, 'results', source, part)
         else if (c) this.add('results', label + ' · 返回', JSON.stringify(c))
       }
       // 一次调用可能有多个文本块或附件，保留关联供事件定位。
@@ -262,6 +271,7 @@ export function readPiece(snap, index, offset) {
   if (!piece || index >= snap.end || !Number.isInteger(index) || !Number.isSafeInteger(offset) || offset < 0) {
     throw new Error('上下文条目不存在，请刷新。')
   }
+  if (piece.source) return readImage(piece.source, piece.key)
   if (piece.url) return { image: piece.url }
   let text = piece.text || '日志没有提供可预览的媒体内容。'
   if (piece.kind === 'definitions' && text.startsWith('{')) {

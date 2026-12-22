@@ -50,16 +50,113 @@
     const badge = {ps1:'SH',cmd:'SH',sh:'SH',bat:'SH',py:'PY',mjs:'JS',js:'JS',ts:'TS',css:'CSS',json:'{}',md:'MD'}[ext]
     return typeof badge==='string' ? `<i class="act-file-icon" data-ext="${badge}">${badge}</i>` : fileIcon
   }
+  // 只挂载视口附近的行。保留已测行高，路径换行、展开详情时按可见的首行校正滚动位置。
+  const disposeLists = []
+  function windowList(list, estimate, empty) {
+    let rows = [], offsets, heights, draw, visible = false, frame = 0
+    let atEnd = false
+    const margin = list.classList.contains('act-programs') ? 1 : 2
+    function measure(from) {
+      for (let i=from; i<rows.length; i++) offsets[i+1] = offsets[i] + heights[i]
+    }
+    function indexAt(y) {
+      let lo = 0, hi = rows.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (offsets[mid+1] <= y) lo = mid + 1
+        else hi = mid
+      }
+      return lo
+    }
+    const resize = new ResizeObserver(changes => {
+      const top = list.scrollTop
+      let shift = 0, from = rows.length
+      for (const {target, borderBoxSize} of changes) {
+        if (target === list || target.parentNode !== list) continue
+        const i = Number(target.dataset.slot)
+        const size = borderBoxSize[0].blockSize + margin
+        if (size <= margin || heights[i] === size) continue
+        if (offsets[i+1] <= top) shift += size - heights[i]
+        heights[i] = size
+        from = Math.min(from, i)
+      }
+      measure(from)
+      if (atEnd && from < rows.length) list.scrollTop = list.scrollHeight
+      else if (shift) list.scrollTop = top + shift
+      schedule()
+    })
+    function schedule() {
+      if (!frame && visible) frame = requestAnimationFrame(render)
+    }
+    function remove(row) {
+      resize.unobserve(row)
+      row.remove()
+    }
+    function insert(i, before) {
+      list.insertAdjacentHTML(before?'afterbegin':'beforeend', draw(rows[i]))
+      const row = before ? list.firstElementChild : list.lastElementChild
+      row.dataset.slot = i
+      resize.observe(row)
+    }
+    function render() {
+      if (frame) cancelAnimationFrame(frame)
+      frame = 0
+      if (!rows.length) return
+      const top = list.scrollTop
+      atEnd = top > 0 && top + list.clientHeight >= list.scrollHeight - 1
+      // 起始位置对齐交替底色和程序列表的五种颜色。
+      const start = visible ? Math.floor(indexAt(top - 120) / 10) * 10 : 0
+      const end = visible ? Math.min(rows.length,indexAt(top + list.clientHeight + 120) + 1) : 0
+      while (list.firstElementChild && Number(list.firstElementChild.dataset.slot) < start) remove(list.firstElementChild)
+      while (list.lastElementChild && Number(list.lastElementChild.dataset.slot) >= end) remove(list.lastElementChild)
+      if (list.firstElementChild) {
+        for (let i=Number(list.firstElementChild.dataset.slot)-1; i>=start; i--) insert(i,true)
+      }
+      const next = list.lastElementChild ? Number(list.lastElementChild.dataset.slot)+1 : start
+      for (let i=next; i<end; i++) insert(i,false)
+      list.style.setProperty('--before',offsets[start]+'px')
+      list.style.setProperty('--after',(offsets[rows.length]-offsets[end])+'px')
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!list.isConnected) return
+      visible = entry.isIntersecting
+      render()
+    },{rootMargin:'200px'})
+    observer.observe(list)
+    resize.observe(list)
+    list.onscroll = schedule
+    disposeLists.push(() => {
+      observer.disconnect()
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+      list.onscroll = null
+    })
+    return (items, renderRow, top = 0) => {
+      rows = items
+      draw = renderRow
+      heights = new Float64Array(rows.length).fill(estimate)
+      offsets = new Float64Array(rows.length+1)
+      measure(0)
+      resize.disconnect()
+      resize.observe(list)
+      list.innerHTML = rows.length || !empty ? '' : '<div class="empty">'+empty+'</div>'
+      list.style.setProperty('--before','0px')
+      list.style.setProperty('--after',offsets[rows.length]+'px')
+      list.scrollTop = top
+      render()
+    }
+  }
   // 子会话独立更新。只在团队面板可见时请求文件行，新的一批加载完成后一次替换。
   function teamLoader(id, root) {
     const team = {scope:'current', chosen:null, search:'', network:null, cache:new Map(), errors:new Map()}
-    let visible = false, active, lastVersion
+    let visible = false, active, lastVersion, disposed = false
     const versionOf = node => node.fileVersion || [node.time, node.steps, node.status].join(':')
     const teamVersion = network => network && JSON.stringify([network.missing,
       network.nodes.filter(node=>node.id !== id).map(node=>[node.id, versionOf(node)])])
     const observer = new IntersectionObserver(([entry]) => {
+      if (disposed) return
       visible = entry.isIntersecting
-      load()
+      load(visible)
     })
     observer.observe(root)
     function stop() {
@@ -68,7 +165,14 @@
       team.loading = false
     }
     window.stopTeamFiles = stop
-    team.dispose = () => { observer.disconnect(); visible = false; stop() }
+    window.teamFilesVisible = () => visible && team.scope === 'team'
+    team.dispose = () => {
+      disposed = true
+      observer.disconnect()
+      visible = false
+      stop()
+      window.stopTeamFiles = window.refreshTeamFiles = window.teamFilesVisible = undefined
+    }
     window.refreshTeamFiles = (thread, network) => {
       if (thread !== id) return
       team.network = network
@@ -87,8 +191,11 @@
       team.loading = true
       team.update()
       try {
-        if (!team.network || retry) team.network = await window.queryLens({op:'network', id}, {signal})
-        if (signal.aborted) return
+        if (!team.network || retry) {
+          const network = await window.queryTeamNetwork(id)
+          if (signal.aborted) return
+          team.network = network
+        }
         team.error = ''
         const nodes = team.network.nodes
         const snapshot = teamVersion(team.network)
@@ -145,10 +252,33 @@
       <div class="act-controls act-path">${search('按路径过滤…',state.search)}${buttons('sort',fileSort,state.sort)}</div>
       <div class="act-scroll"></div>`
     const list = root.querySelector('.act-scroll')
+    const showFiles = windowList(list,40,'没有匹配的文件活动')
     const picker = root.querySelector('.act-agents')
     const options = picker.querySelector('.act-choices')
     const status = root.querySelector('[role=status]')
-    let limit, cutoff, rows, agents
+    let limit, cutoff, rows, agents, entries
+    function fileHistory(f) {
+      const grouped = team.scope === 'team'
+      return f.rows.map(r=>`<div class="act-entry">
+          ${grouped ? `<span class="act-author" title="${esc(agents.get(r.threadId))}">${esc(agents.get(r.threadId))}</span>` : ''}
+          <button type="button" class="act-log act-jump" data-file="${r.key}" title="查看对应的工具结果">
+          <span class="act-op">${kindLabels[r.op] || fileKinds[r.kind]}</span>
+          ${r.status==='failed'?'<span class="act-failed">失败</span>':''}
+          ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>
+          <button class="act-jump act-peek" data-peek="${r.key}">预览</button></div>`).join('')
+    }
+    list.addEventListener('toggle',e=>{
+      const box = e.target
+      if (!box.isConnected || !box.matches('details')) return
+      const body = box.querySelector('.act-info')
+      if (box.open) {
+        state.open.add(box.dataset.key)
+        if (!body.childElementCount) body.innerHTML = fileHistory(entries[Number(box.dataset.slot)])
+      } else {
+        state.open.delete(box.dataset.key)
+        body.replaceChildren()
+      }
+    },true)
     function choices() {
       const needle = team.search.trim().toLowerCase()
       const top = options.scrollTop
@@ -206,7 +336,7 @@
       }
       const stats = counts(fileKinds,matching,(row,k)=>k==='all'||row.kind===k)
       selectButtons(root,state,fileKinds,stats)
-      const entries = groupFiles(matching.filter(f=>state.filter==='all'||f.kind===state.filter))
+      entries = groupFiles(matching.filter(f=>state.filter==='all'||f.kind===state.filter))
       const total = {added:amount(entries,'added'),removed:amount(entries,'removed')}
       root.querySelector('h2 small').innerHTML = `${entries.length} 个文件 ${delta(total)}`
       const k = state.sort
@@ -215,27 +345,19 @@
         if (k==='lines') return (b.added+b.removed)-(a.added+a.removed) || b.recent-a.recent
         return b[k]-a[k] || b.recent-a.recent
       })
-      list.innerHTML = entries.map(f=>{
+      showFiles(entries,f=>{
         const badges = Object.entries(fileKinds).map(([kind,title])=>{
           const n = f.rows.filter(x=>x.kind===kind).length
           return n ? `<span class="act-badge act-${kind}" title="${title} ${n} 次">● ${n}</span>` : ''
         }).join('')
         const owners = new Set(f.rows.map(r=>r.threadId))
         const source = grouped ? (owners.size === 1 ? agents.get(f.rows[0].threadId) : owners.size+' 个 Agent') : ''
-        const log = f.rows.map(r=>`<div class="act-entry">
-          ${grouped ? `<span class="act-author" title="${esc(agents.get(r.threadId))}">${esc(agents.get(r.threadId))}</span>` : ''}
-          <button type="button" class="act-log act-jump" data-file="${r.key}" title="查看对应的工具结果">
-          <span class="act-op">${kindLabels[r.op] || fileKinds[r.kind]}</span>
-          ${r.status==='failed'?'<span class="act-failed">失败</span>':''}
-          ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>
-          <button class="act-jump act-peek" data-peek="${r.key}">预览</button></div>`).join('')
         const split = f.display.lastIndexOf('/') + 1
         return `<details data-key="${esc(f.path)}" ${state.open.has(f.path)?'open':''}>
           <summary>${fileMark(f.name)}<span class="act-name" title="${esc(f.path)}"><span class="muted">${esc(f.display.slice(0,split))}</span>${esc(f.display.slice(split))}</span>
           ${source ? `<span class="act-author" title="${esc(source)}">${esc(source)}</span>` : ''}${badges}${delta(f)}<time>${time(f.recent)}</time></summary>
-          <div class="act-info">${log}</div></details>`
-      }).join('') || '<div class="empty">没有匹配的文件活动</div>'
-      list.scrollTop = top
+          <div class="act-info">${state.open.has(f.path)?fileHistory(f):''}</div></details>`
+      },top)
     }
     root.querySelector('.act-path input').oninput = e => {state.search = e.target.value; paint()}
     picker.querySelector('input').oninput = e => {team.search = e.target.value; choices()}
@@ -252,7 +374,7 @@
       if (scope) {
         team.scope = scope
         update()
-        return team.load()
+        return team.load(true)
       }
       if (all || agent) {
         if (all) team.chosen = all === 'yes' ? null : new Set()
@@ -370,8 +492,7 @@
           </div>
           ${notices?'<h3 title="失败按关联执行记录统计，管道中各程序的退出状态可能不同。">值得注意</h3>'+notices:''}
           <h3 class="act-find-program">程序 · ${programs.length}${search('过滤程序…',state.programSearch)}</h3>
-          <div class="act-programs">${programs.map(p=>`<button class="act-program" data-program="${esc(p.name)}"
-            style="--share:${100*p.count/programs[0].count}%"><b>${esc(p.name)}</b><span>×${p.count} · ${p.records} 条记录</span></button>`).join('')}</div>
+          <div class="act-programs"></div>
         </div>
         <div class="act-history">
           <div class="act-controls">${search('过滤命令…',state.search)}${buttons('sort',{recent:'最新',slowest:'最慢'},state.sort)}</div>
@@ -381,11 +502,25 @@
     const input = root.querySelector('.act-history input')
     const programInput = root.querySelector('.act-find-program input')
     const list = root.querySelector('.act-scroll')
-    const programButtons = [...root.querySelectorAll('[data-program]')]
+    const showCommands = windowList(list,53,'没有匹配的执行记录')
+    const programList = root.querySelector('.act-programs')
+    const showPrograms = windowList(programList,30)
+    list.addEventListener('toggle',e=>{
+      const box = e.target
+      if (!box.isConnected || !box.matches('details')) return
+      if (box.open) {
+        state.open.add(box.dataset.key)
+        loadCommand(box)
+      } else {
+        state.open.delete(box.dataset.key)
+        box.querySelector('pre').replaceChildren()
+      }
+    },true)
     const noticeButtons = [...root.querySelectorAll('[data-notice]')]
     function filterPrograms() {
       const q = programInput.value.trim().toLowerCase()
-      for (const b of programButtons) b.hidden = !b.dataset.program.toLowerCase().includes(q)
+      showPrograms(programs.filter(p=>p.name.toLowerCase().includes(q)),p=>`<button class="act-program ${p.name===state.program?'on':''}" data-program="${esc(p.name)}"
+            style="--share:${100*p.count/programs[0].count}%"><b>${esc(p.name)}</b><span>×${p.count} · ${p.records} 条记录</span></button>`, programList.scrollTop)
     }
     function paint() {
       const q = state.search.trim().toLowerCase()
@@ -397,15 +532,14 @@
       const matched = candidates.filter(c=>commandTest(c,state.filter))
       matched.sort((a,b)=>(state.sort==='slowest' ? (b.ms??-1)-(a.ms??-1) : 0) || b.time-a.time)
       selectButtons(root,state,cmdKinds,counts(cmdKinds,candidates,commandTest))
-      for (const b of programButtons) b.classList.toggle('on',b.dataset.program===state.program)
+      for (const b of programList.querySelectorAll('[data-program]')) b.classList.toggle('on',b.dataset.program===state.program)
       for (const b of noticeButtons) {
         const suggestion = suggestions[b.dataset.notice]
         const active = (suggestion.filter || 'all')===state.filter && (suggestion.query || '')===state.search &&
           (suggestion.sort || 'recent')===state.sort
         b.classList.toggle('on',active)
       }
-      list.innerHTML = matched.map(c=>commandRow(c,state.open)).join('') || '<div class="empty">没有匹配的执行记录</div>'
-      list.scrollTop = 0
+      showCommands(matched,c=>commandRow(c,state.open))
     }
     function apply({query='',program,exact,sort='recent',filter='all'}) {
       input.value = query
@@ -433,6 +567,16 @@
   }
 
   let previous, rendered, fileState, commandState, preview
+  window.disposeActivity = () => {
+    for (const dispose of disposeLists.splice(0)) dispose()
+    fileState?.team.dispose()
+    previous = rendered = fileState = commandState = preview = undefined
+    for (const id of ['files','commands']) {
+      const root = document.getElementById(id)
+      root.onclick = null
+      root.replaceChildren()
+    }
+  }
   window.previewActivity = index => preview?.(index)
   async function loadCommand(box) {
     const pre = box.querySelector('pre')
@@ -440,12 +584,14 @@
     const [request,piece] = box.dataset.key.split('-').map(Number)
     pre.textContent = '正在加载…'
     try {
-      const result = await window.queryLens({op:'command',id:previous,request,piece})
+      const result = await window.queryLens({op:'command',id:previous,version:rendered.version,request,piece})
+      if (!pre.isConnected || !box.open) return
       pre.textContent = result.text+(result.truncated?'\n…仅显示前 24,000 字符':'')
-    } catch(error) { pre.textContent=error.message }
+    } catch(error) { if (pre.isConnected && box.open) pre.textContent = error.message }
   }
   window.renderActivity = (data, jump, selected = Infinity) => {
     if (rendered===data) return preview(selected)
+    for (const dispose of disposeLists.splice(0)) dispose()
     rendered = data
     const same = previous === data.id
     if (!same) {
@@ -470,7 +616,7 @@
       if (window.openActivityResult) window.openActivityResult(row)
       else jump(row.index)
     }
-    function mount(id, state, render) {
+    function mount(id, render) {
       const root = document.getElementById(id)
       const focus = same && root.querySelector('input:focus')
       const positions = same ? [...root.querySelectorAll('.act-scroll,.act-programs')].map(x=>x.scrollTop) : []
@@ -481,17 +627,9 @@
         input.focus({preventScroll:true})
         input.setSelectionRange(focus.selectionStart,focus.selectionEnd)
       }
-      root.querySelector('.act-scroll').addEventListener('toggle',e=>{
-        const box = e.target
-        if (!box.isConnected || !box.matches('details')) return
-        if (box.open) {
-          state.open.add(box.dataset.key)
-          if (id==='commands') loadCommand(box)
-        } else state.open.delete(box.dataset.key)
-      },true)
     }
-    mount('files',fileState,root=>{preview = filesPanel(root,files,fileState,selected,locate,data)})
-    mount('commands',commandState,root=>commandsPanel(root,commands,commandState,jump,locate))
+    mount('files',root=>{preview = filesPanel(root,files,fileState,selected,locate,data)})
+    mount('commands',root=>commandsPanel(root,commands,commandState,jump,locate))
   }
 })();
 
