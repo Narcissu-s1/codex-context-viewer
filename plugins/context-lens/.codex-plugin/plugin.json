@@ -1,6 +1,6 @@
 {
   "name": "codex-context-viewer",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "在会话侧栏查看 Token 构成、耗时、逐步上下文和压缩变化，核对技能、应用、命令与团队文件活动，预览历史操作。",
   "mcpServers": "./.mcp.json",
   "interface": {

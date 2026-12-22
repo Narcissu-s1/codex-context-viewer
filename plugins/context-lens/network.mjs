@@ -1,10 +1,11 @@
+import { usageLedger, taskClock, efficiency, sumUsage } from './team-metrics.mjs'
 import { createReadStream, statSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createZstdDecompress } from 'node:zlib'
 
 // 只读取所选线程的委派树，缓存轻量统计，不在每次刷新时扫描全部压缩会话。
 const summaries = new Map()
-const activityRow = /"(?:token_usage_record|turn_context|token_count|task_started|task_complete|turn_aborted|SubAgentActivity|CollabAgentToolCall)"/
+const activityRow = /"(?:token_usage_record|turn_context|token_count|task_started|task_complete|turn_aborted|collab_agent_spawn_end|SubAgentActivity|CollabAgentToolCall)"/
 
 async function summarize(thread) {
   const result = {
@@ -12,93 +13,106 @@ async function summarize(thread) {
     status: 'unknown', time: null, limit: null, input: null, total: 0, steps: 0, ms: 0,
   }
   const children = new Map()
-  const seen = new Set()
-  let start = null
-  let previousTotal
-  let directUsage = false
+  const clock = taskClock()
+  const ledger = usageLedger()
+  const edges = new Set()
+  let parentHint
+  result.skipped = 0
 
-  function usage(value) {
-    if (!Number.isFinite(value?.input_tokens)) return
-    result.input = value.input_tokens
-    result.steps++
-    result.total += value.input_tokens + (value.output_tokens || 0)
-  }
-
-  for (const file of thread.files) {
+  for (const file of new Set(thread.files)) {
     const stream = createReadStream(file)
     const source = file.endsWith('.zst') ? stream.pipe(createZstdDecompress()) : stream
     if (source !== stream) stream.on('error', error => source.destroy(error))
     let ordinal = -1, inherited = 0, created
     for await (const line of createInterface({ input: source, crlfDelay: Infinity })) {
-      if (!line) continue
+      if (!line.trim()) continue
       ordinal++
-      if (ordinal && !activityRow.test(line.slice(0, 420))) continue
-      let row
-      try { row = JSON.parse(line) } catch { continue }
-      const p = row.payload
-      if (!p) continue
-      if (!ordinal && row.type === 'session_meta') {
-        inherited = p.subagent_history_start_ordinal || 0
-        created = Math.floor(Date.parse(p.timestamp) / 1000)
-        const spawn = p.source?.subagent?.thread_spawn
-        const path = p.agent_path || spawn?.agent_path
-        // 审核器也有 parent_thread_id，只把实际委派的子代理作为网络节点。
-        if (spawn || path) {
-          result.parent = p.parent_thread_id || spawn?.parent_thread_id || result.parent
-          result.path = path || result.path
-          result.title = path?.split('/').at(-1) || p.agent_nickname || result.title
+      const head = line.slice(0, 512)
+      if (ordinal && !activityRow.test(head) && /"type"\s*:\s*"(?:response_item|compacted|event_msg)"/.test(head)
+          && !(line.length > 512 && head.includes('"event_msg"') && activityRow.test(line))) {
+        // 未完成任务只算到最后可见事件，避免为一张图片解析整行。
+        if (result.status === 'running' && ordinal > inherited) {
+          const t = Date.parse(head.match(/"timestamp"\s*:\s*"([^"]+)"/)?.[1])
+          const owner = head.match(/"thread_id"\s*:\s*"([^"]+)"/)?.[1]
+          if ((!owner || owner === thread.id) && Number.isFinite(t)) result.time = Math.max(result.time ?? t,t)
         }
         continue
       }
-      if (ordinal <= inherited) {
+      let row
+      try { row = JSON.parse(line) } catch { result.skipped++; continue }
+      const p = row?.payload
+      if (!p || typeof p !== 'object') { result.skipped++; continue }
+      if (!ordinal && row.type === 'session_meta') {
+        inherited = Number.isSafeInteger(p.subagent_history_start_ordinal) ? p.subagent_history_start_ordinal : 0
+        created = Math.floor(Date.parse(p.timestamp) / 1000)
+        parentHint ||= p.parent_thread_id
+        const spawn = p.source?.subagent?.thread_spawn
+        const path = p.agent_path || spawn?.agent_path
+        // 审核器也有 parent_thread_id，只把实际委派的子代理作为网络节点。
+        if (spawn || path || inherited > 0) {
+          result.parent = p.parent_thread_id || spawn?.parent_thread_id || result.parent
+          if (typeof path === 'string') result.path = path
+          result.title = String(path || '').split('/').at(-1) || p.agent_nickname || result.title
+        }
+        continue
+      }
+      if (ordinal > 0 && ordinal <= inherited) {
+        if (p.type === 'token_count') ledger.inherit(p.info)
         // 旧压缩日志的继承行号可能覆盖整份文件。UUIDv7 与开始时间都晚于建线程时才提前恢复。
         if (p.type !== 'task_started' || thread.id[14] !== '7' || p.turn_id?.[14] !== '7'
           || !(p.turn_id > thread.id && p.started_at >= created)) continue
         inherited = 0
       }
       if (p.thread_id && p.thread_id !== thread.id) continue
+      const previous = result.time
       const time = Date.parse(row.timestamp)
-      if (Number.isFinite(time)) result.time = time
+      if (Number.isFinite(time)) result.time = Math.max(result.time ?? time,time)
       if (row.type === 'token_usage_record') {
-        if (p.response_id && seen.has(p.response_id)) continue
-        if (p.response_id) seen.add(p.response_id)
-        directUsage = true
-        result.model = p.model || result.model
-        usage(p.usage)
+        if (!p.usage) result.skipped++
+        else ledger.record(p,true,row.timestamp)
       } else if (row.type === 'turn_context') {
-        result.model = p.model || result.model
-        result.effort = p.effort || ''
+        ledger.configure(p)
       } else if (row.type === 'event_msg') {
         if (p.type === 'token_count' && p.info) {
           result.limit = p.info.model_context_window || result.limit
-          const total = p.info.total_token_usage?.total_tokens
-          if (!directUsage && (total == null || total !== previousTotal)) usage(p.info.last_token_usage)
-          previousTotal = total
-        } else if (p.type === 'task_started') {
-          result.limit = p.model_context_window || result.limit
-          result.status = 'running'
-          start = result.time
-        } else if (p.type === 'task_complete' || p.type === 'turn_aborted') {
-          result.status = p.type === 'task_complete' ? 'done' : 'aborted'
-          result.ms += p.duration_ms ?? (start ? Math.max(0, result.time - start) : 0)
-          start = null
+          ledger.record(p,false,row.timestamp)
+        } else if (['task_started','task_complete','turn_aborted'].includes(p.type)) {
+          if (p.type === 'task_started') {
+            result.limit = p.model_context_window || result.limit
+            ledger.configure(p)
+            result.status = 'running'
+          } else result.status = p.type === 'task_complete' ? 'done' : 'aborted'
+          const stamp = p.type === 'task_started' ? p.started_at : p.completed_at
+          const at = Number.isFinite(time) ? time : Number.isFinite(stamp) ? stamp * 1000 : NaN
+          if (Number.isFinite(at)) clock.record(p,at,previous)
+          else result.skipped++
+        } else if (p.type === 'collab_agent_spawn_end' && p.new_thread_id) {
+          children.set(p.new_thread_id, { started:true, messages:children.get(p.new_thread_id)?.messages || 0 })
         } else if (p.type === 'item_completed') {
           const item = p.item
           if (item?.type === 'SubAgentActivity' && item.agent_thread_id) {
             const child = item.agent_thread_id
+            const key = JSON.stringify([item.id || row.timestamp,child,item.kind])
+            if (edges.has(key)) continue
+            edges.add(key)
             const edge = children.get(child) || { started: false, messages: 0 }
             if (item.kind === 'started') edge.started = true
             if (item.kind === 'interacted') edge.messages++
             children.set(child, edge)
           } else if (item?.type === 'CollabAgentToolCall' && /spawn/i.test(item.tool)) {
-            for (const child of item.receiver_thread_ids || []) children.set(child, { started: true, messages: 0 })
+            if (!Array.isArray(item.receiver_thread_ids)) continue
+            for (const child of item.receiver_thread_ids) {
+              children.set(child, { started:true, messages:children.get(child)?.messages || 0 })
+            }
           }
         }
       }
     }
   }
-  if (start) result.ms += Math.max(0, result.time - start)
-  return { result, children }
+  const { intervals, ms, incomplete } = clock.finish(result.time)
+  Object.assign(result, ledger.finish(), { ms, incomplete })
+  if (result.skipped) result.usage.partial = true
+  return { result, children, intervals, parentHint }
 }
 
 async function readThread(thread) {
@@ -143,8 +157,14 @@ export async function networkFor(threads, id) {
   while (!ancestors.has(root)) {
     ancestors.add(root)
     const entry = await find(root)
-    const parent = entry?.result.parent
-    if (!parent || ancestors.has(parent) || !await find(parent)) break
+    const parent = entry?.result.parent || entry?.parentHint
+    if (!parent || ancestors.has(parent)) break
+    const owner = await find(parent)
+    if (!owner) {
+      if (entry.result.parent) missing.add(parent)
+      break
+    }
+    if (!entry.result.parent && !owner.children.get(root)?.started) break
     root = parent
   }
   const nodes = []
@@ -170,5 +190,11 @@ export async function networkFor(threads, id) {
     for (const [child, link] of links) await visit(child, key, link)
   }
   await visit(root, null)
-  return { nodes, missing: missing.size }
+  const usage = sumUsage(nodes.map(n => n.usage))
+  if (missing.size) usage.partial = true
+  return {
+    nodes, missing:missing.size, usage, main:nodes[0]?.usage,
+    children:sumUsage(nodes.slice(1).map(n => n.usage)),
+    efficiency:efficiency(nodes.flatMap(n => family.get(n.id).intervals))
+  }
 }

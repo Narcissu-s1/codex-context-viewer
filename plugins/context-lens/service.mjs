@@ -3,6 +3,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { analyze, analyzeFiles } from './analyze.mjs'
 import { explain, browse, readPiece } from './context.mjs'
+import { sumUsage } from './team-metrics.mjs'
+import { duplicateStats } from './duplicates.mjs'
 import { networkFor } from './network.mjs'
 
 const home = process.env.CODEX_HOME || join(homedir(), '.codex')
@@ -132,6 +134,12 @@ export async function getData({ op, id, request, version, compare, piece, offset
   }
   const thread = threads.get(id)
   if (!thread) throw new Error('在本机 sessions 目录中找不到这个会话，请重新选择。')
+  if (op === 'duplicates') {
+    const network = await networkFor(threads, id)
+    const stats = await duplicateStats(threads, network.nodes)
+    if (network.missing) stats.partial = true
+    return stats
+  }
   if (op === 'network') return networkFor(threads, id)
   const revision = thread.files.map(file => {
     const s = statSync(file)
@@ -202,7 +210,8 @@ export async function getData({ op, id, request, version, compare, piece, offset
 export function page() {
   const load = name => readFileSync(new URL(name, import.meta.url), 'utf8')
   return load('index.html')
-    .replace('/*STYLE*/', () => ['panel','stats','activity','network','browser'].map(s => load(s + '.css')).join('\n'))
+    .replace('/*STYLE*/', () => ['panel','stats','activity','network','team','browser'].map(s => load(s + '.css')).join('\n'))
     .replace('/*BRIDGE*/', () => load('bridge.js'))
-    .replace('/*APP*/', () => ['stats','activity','network','panel','timeline','browser'].map(s => load(s + '.js')).join('\n;\n'))
+    .replace('/*APP*/', () => 'window.teamMath = {sumUsage:' + sumUsage.toString() + '};\n' +
+      ['stats','activity','team','network','panel','timeline','browser'].map(s => load(s + '.js')).join('\n;\n'))
 }

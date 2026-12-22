@@ -44,6 +44,7 @@ h2 [data-icon] svg,.summaryRow svg{width:14px;height:14px}
 #live i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 #live[aria-pressed=true] i{background:var(--green)}
 #callsLink{color:var(--accent)}
+main.teamOnly > :not(#team,#network){display:none}
 main{padding:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
 .card{min-width:0;padding:9px 10px 10px;border:1px solid color-mix(in srgb,var(--line) 84%,transparent);
   background:var(--panel);border-radius:10px;box-shadow:0 2px 6px #121c3210,0 1px 2px #121c3206;scroll-margin-top:46px}

@@ -128,8 +128,11 @@ async function scan(files, id, filesOnly, signal) {
       if (filesOnly && ordinal && ordinal <= inherited && !line.includes('task_started') && !line.includes('session_meta')) continue
       let event
       try { event = JSON.parse(line) } catch { skipped++; continue }
-      const { type, payload: p, timestamp } = event
-      if (!p) continue
+      const { type, payload: p, timestamp } = event || {}
+      if (!p || typeof p !== 'object' || (type === 'response_item' && typeof p.type !== 'string')) {
+        skipped++
+        continue
+      }
       if (type === 'session_meta') {
         if (!ordinal) {
           inherited = p.subagent_history_start_ordinal || 0

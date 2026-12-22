@@ -47,7 +47,7 @@
       children.get(parent).push(node)
     }
 
-    function bar(n, groups = n.id === data.id && n.input === currentRequest.input ? legend : []) {
+    function bar(n, groups = n.id === data.id && n.input === currentRequest?.input ? legend : []) {
       const bands = groups.length ? groups : [{ name: '输入', color: 'var(--blue)', amount: n.input || 0 }]
       const total = Math.max(n.limit || 0, n.input || 0, 1)
       return `<span class="net-meter" title="末次输入 ${fmt(n.input)} · 窗口 ${fmt(n.limit)}">${bands.map(c =>
@@ -150,6 +150,7 @@
     const ticket = ++generation
     if (!section || !data?.id) return
     if (lastId !== data.id) {
+      window.renderTeam(data, null, openSession)
       lastId = data.id
       lastSignature = null
       runningOnly = false
@@ -162,9 +163,11 @@
       const signature = JSON.stringify(network) + data.version
       if (signature === lastSignature && section.querySelector('.net-summary')) return
       paint(section, data, network, openSession)
+      window.renderTeam(data, network, openSession)
       lastSignature = signature
     } catch (error) {
       if (ticket === generation) {
+        window.renderTeam(data, null, openSession)
         section.innerHTML = `<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">读取失败 · ${esc(error.message)}</div>`
       }
     }

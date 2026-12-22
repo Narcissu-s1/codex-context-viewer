@@ -399,15 +399,18 @@ async function update(id, force = false) {
     const result = await queryLens({op:'inspect',id,version:force?undefined:data?.version})
     if (generation !== ticket) return
     if (result.unchanged) {
-      if (data?.requests.length) { notice(''); renderNetwork(data, openSession) }
+      if (data?.requests.length) notice('')
+      if (data) renderNetwork(data, openSession)
       return
     }
     clearHover(false)
     data = result
     $('currentTitle').textContent = data.title
+    main.classList.toggle('teamOnly', !data.requests.length)
     if (!data.requests.length) {
-      main.hidden = true
-      notice('会话里还没有可识别的用量记录。可等待请求完成，或点击顶部切换会话。')
+      main.hidden = false
+      notice('会话暂无可展开的逐请求记录，以下仅展示可读取的团队数据。')
+      renderNetwork(data, openSession)
       return
     }
     main.hidden = false
