@@ -11,7 +11,7 @@ const resource = {
 // 客户端可能保留升级前的页签地址，旧进程的安装目录也可能已被清理。
 const panelHtml = page();
 const legacyPanel = /^ui:\/\/context-lens\/panel-\d+\.\d+\.\d+\.html$/;
-const queryTypes = ['sessions', 'inspect', 'detail', 'browse', 'piece', 'network', 'agent', 'command', 'files', 'filePreview', 'duplicates'];
+const queryTypes = ['sessions', 'inspect', 'detail', 'browse', 'piece', 'network', 'agent', 'command', 'files', 'filePreview', 'duplicates', 'version'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const tools = [
   {
@@ -28,7 +28,7 @@ const tools = [
   {
     name: 'lens_query',
     title: '读取本地会话统计',
-    description: '供Codex Context viewer面板刷新会话列表、统计和请求详情。',
+    description: '供面板查询本地统计。version 仅访问 GitHub 公开的插件清单，不发送会话内容。',
     inputSchema: {
       type: 'object',
       required: ['op'],
@@ -43,7 +43,7 @@ const tools = [
       },
       additionalProperties: false,
     },
-    annotations,
+    annotations: { ...annotations, openWorldHint: true },
     _meta: { ui: { visibility: ['app'] } },
   },
 ];
@@ -106,6 +106,15 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     continue;
   }
   if (message.id === undefined) continue;
+  // 版本检查可能等待外网，不能堵住侧栏的本地查询。
+  if (message.method === 'tools/call' && message.params?.arguments?.op === 'version') {
+    void respond(message);
+  } else {
+    await respond(message);
+  }
+}
+
+async function respond(message) {
   try {
     const result = await dispatch(message.method, message.params || {});
     if (result === undefined) {

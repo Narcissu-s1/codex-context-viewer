@@ -3,6 +3,7 @@
 <p align="center">在 Codex 侧栏逐次查看 Token 用量，核对模型读过哪些 Skill、调用过哪些工具。</p>
 
 <p align="center">
+  <a href="https://github.com/Narcissu-s1/codex-context-viewer/tree/v1.9.0">v1.9.0</a> ·
   <a href="#安装"><strong>安装</strong></a> ·
   <a href="#更新">更新</a> ·
   <a href="#追踪-token-增量">查用量</a> ·
@@ -20,7 +21,7 @@
 
 ## 安装
 
-需要 [Node.js 24+](https://nodejs.org/)、Git、支持插件的 Codex CLI 和支持侧栏页签的 Codex 桌面端。打开终端，依次添加市场、安装插件。
+推荐通过 **GitHub 市场** 安装，方便 Codex 在启动时自动更新插件。准备好 [Node.js 24+](https://nodejs.org/)、Git、支持插件的 Codex CLI 和支持侧栏页签的 Codex 桌面端，然后在终端执行以下两条命令。
 
 ```sh
 codex plugin marketplace add Narcissu-s1/codex-context-viewer
@@ -54,12 +55,27 @@ codex plugin add codex-context-viewer@codex-context-viewer
 
 ## 更新
 
-**通过 GitHub 插件市场安装**的用户，在任意目录打开终端，依次刷新市场并安装新版。无需先卸载旧版。
+**从 v1.9.0 起，点击面板顶部的版本号**，就能看到当前版本、GitHub 主分支版本和上次检查时间。橙色上箭头 **↑** 表示有新版。面板每 24 小时最多检查一次，断网时仍可查看本地统计。
+
+| 安装方式 | 如何更新 |
+| --- | --- |
+| GitHub 市场（上方推荐方式） | 完全退出并重启 Codex，等待市场自动刷新，再打开侧栏核对版本。 |
+| 本地市场（`codex plugin marketplace add .`） | 更新原目录中的文件，再将插件重新安装到 Codex 缓存。 |
+| 独立网页版 | 更新源码或解压新版 ZIP，重启网页服务并刷新页面。 |
+
+<details>
+<summary>通过 GitHub 安装，重启后仍是旧版？</summary>
+
+在任意目录执行以下命令，手动刷新市场并安装新版。完成后重启 Codex，无需先卸载。
 
 ```sh
 codex plugin marketplace upgrade codex-context-viewer
 codex plugin add codex-context-viewer@codex-context-viewer
 ```
+
+在 Codex CLI 0.179.0 的隔离测试中，启动 `app-server` 后，Git 市场和已安装的插件从 v1.7.0 自动升级到了 v1.8.0，无需修改 `config.toml`。已打开的页签可能仍在运行旧版本。
+
+</details>
 
 <details>
 <summary>通过 Git 克隆或 ZIP 添加了本地市场？</summary>
@@ -69,23 +85,26 @@ codex plugin add codex-context-viewer@codex-context-viewer
 - **Git 克隆**　在原仓库根目录执行 `git pull --ff-only`。确认更新成功后再继续。
 - **ZIP 下载**　[下载最新 ZIP](https://github.com/Narcissu-s1/codex-context-viewer/archive/refs/heads/main.zip)，将解压后的仓库内容放回原目录，保留隐藏目录 `.agents`，确保 `README.md` 仍在原位置。
 
-更新文件后，执行以下命令将新版安装到 Codex 缓存。
+更新文件后，执行以下命令将新版安装到 Codex 缓存，然后重启 Codex。
 
 ```sh
 codex plugin add codex-context-viewer@codex-context-viewer
 ```
 
-如果只用网页版，更新文件后重启本地网页服务并刷新页面即可。
-
 </details>
 
-**完全退出并重启 Codex**，再打开侧栏。要核对版本，可执行以下命令。
+<details>
+<summary>面板没有版本号，怎么确认安装的是哪一版？</summary>
+
+在终端执行以下命令。
 
 ```sh
 codex plugin list -m codex-context-viewer --json
 ```
 
 在 `installed` 列表中找到 `codex-context-viewer`，确认 `version` 与[最新插件清单](https://github.com/Narcissu-s1/codex-context-viewer/blob/main/plugins/context-lens/.codex-plugin/plugin.json)一致，且 `enabled` 为 `true`。
+
+</details>
 
 ## 追踪 Token 增量
 
@@ -164,6 +183,8 @@ codex plugin list -m codex-context-viewer --json
 ## 数据与隐私
 
 插件只读本机 Codex 会话日志，默认目录为 `~/.codex/sessions`，支持 `CODEX_HOME`。无需 API Key，不上传会话内容。普通 ChatGPT 网页对话不会出现在这里。
+
+打开面板时，插件会从 GitHub 读取[公开插件清单](https://github.com/Narcissu-s1/codex-context-viewer/blob/main/plugins/context-lens/.codex-plugin/plugin.json)，请求中不含会话内容、路径或本机版本号。同一 `CODEX_HOME` 下的面板共用 24 小时缓存，检查失败也会记录尝试时间。断网时本地统计照常工作。
 
 请求用量取自日志，分类数字按可见内容估算，耗时由事件时间戳推算。分词使用 [gpt-tokenizer](https://github.com/niieani/gpt-tokenizer)，附带 [MIT 许可证](plugins/context-lens/vendor/gpt-tokenizer/LICENSE)。
 

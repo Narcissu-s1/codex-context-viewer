@@ -5,10 +5,13 @@ import { analyze, analyzeFiles } from './analyze.mjs'
 import { explain, browse, readPiece } from './context.mjs'
 import { sumUsage } from './team-metrics.mjs'
 import { duplicateStats } from './duplicates.mjs'
+import { createVersionChecker } from './version.mjs'
+import manifest from './plugin.json' with { type:'json' }
 import { networkFor } from './network.mjs'
 
 const home = process.env.CODEX_HOME || join(homedir(), '.codex')
 const root = join(home, 'sessions')
+const checkVersion = createVersionChecker(join(home, 'cache', manifest.name))
 const threads = new Map()
 const fileInfo = new Map()
 const agentUsage = new Map()
@@ -127,6 +130,7 @@ async function teamFiles(thread, revision, signal) {
 }
 
 export async function getData({ op, id, request, version, compare, piece, offset = 0 }, signal) {
+  if (op === 'version') return checkVersion()
   if (op === 'sessions' || !threads.has(id) || Date.now() - scanned > 20000) scan()
   if (op === 'sessions') {
     const sessions = Array.from(threads.values(), ({ id, title, time, group }) => ({ id, title, time, group }))
@@ -210,8 +214,9 @@ export async function getData({ op, id, request, version, compare, piece, offset
 export function page() {
   const load = name => readFileSync(new URL(name, import.meta.url), 'utf8')
   return load('index.html')
+    .replace('<!--VERSION-->', manifest.version)
     .replace('/*STYLE*/', () => ['panel','stats','activity','network','team','browser'].map(s => load(s + '.css')).join('\n'))
     .replace('/*BRIDGE*/', () => load('bridge.js'))
     .replace('/*APP*/', () => 'window.teamMath = {sumUsage:' + sumUsage.toString() + '};\n' +
-      ['stats','activity','team','network','panel','timeline','browser'].map(s => load(s + '.js')).join('\n;\n'))
+      ['stats','activity','team','network','panel','timeline','browser','version'].map(s => load(s + '.js')).join('\n;\n'))
 }
