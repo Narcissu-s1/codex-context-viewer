@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="#安装"><strong>安装</strong></a> ·
+  <a href="#更新">更新</a> ·
   <a href="#追踪-token-增量">查用量</a> ·
   <a href="#核对-skill">核对 Skill</a> ·
   <a href="docs/guide.md">手册</a>
@@ -50,6 +51,41 @@ codex plugin add codex-context-viewer@codex-context-viewer
 **只用浏览器**，准备好 Node.js 24+ 即可跳过插件安装。Windows 上双击「打开监控面板.cmd」，或运行 `node ./plugins/context-lens/web.mjs`，访问 [127.0.0.1:8769](http://127.0.0.1:8769/)。
 
 </details>
+
+## 更新
+
+**通过 GitHub 插件市场安装**的用户，在任意目录打开终端，依次刷新市场并安装新版。无需先卸载旧版。
+
+```sh
+codex plugin marketplace upgrade codex-context-viewer
+codex plugin add codex-context-viewer@codex-context-viewer
+```
+
+<details>
+<summary>通过 Git 克隆或 ZIP 添加了本地市场？</summary>
+
+如果安装时用的是 `codex plugin marketplace add .`，请先更新当初添加市场的目录。
+
+- **Git 克隆**　在原仓库根目录执行 `git pull --ff-only`。确认更新成功后再继续。
+- **ZIP 下载**　[下载最新 ZIP](https://github.com/Narcissu-s1/codex-context-viewer/archive/refs/heads/main.zip)，将解压后的仓库内容放回原目录，保留隐藏目录 `.agents`，确保 `README.md` 仍在原位置。
+
+更新文件后，执行以下命令将新版安装到 Codex 缓存。
+
+```sh
+codex plugin add codex-context-viewer@codex-context-viewer
+```
+
+如果只用网页版，更新文件后重启本地网页服务并刷新页面即可。
+
+</details>
+
+**完全退出并重启 Codex**，再打开侧栏。要核对版本，可执行以下命令。
+
+```sh
+codex plugin list -m codex-context-viewer --json
+```
+
+在 `installed` 列表中找到 `codex-context-viewer`，确认 `version` 与[最新插件清单](https://github.com/Narcissu-s1/codex-context-viewer/blob/main/plugins/context-lens/.codex-plugin/plugin.json)一致，且 `enabled` 为 `true`。
 
 ## 追踪 Token 增量
 
