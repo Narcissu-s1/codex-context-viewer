@@ -90,8 +90,90 @@ function renderMarkdown(text) {
   if (fence) html.push('<pre>' + esc(code.join('\n')) + '</pre>')
   return html.join('')
 }
-function textSwitch() {
-  return `<div class="seg textSwitch"><button data-format="raw">原文</button><button data-format="markdown">Markdown</button></div>`
+function skillMeta(entry) {
+  const source = [entry.source,entry.plugin || entry.provider,entry.evidence].filter(Boolean).map(esc).join(' · ')
+  return `<div class="skillMeta">
+    ${source ? `<small>${source}</small>` : ''}
+    ${entry.description ? `<div>${esc(entry.description)}</div>` : ''}
+    ${entry.path ? `<div class="skillPath"><code>${esc(entry.path)}</code><button title="复制路径">复制路径</button></div>` : ''}
+  </div>`
+}
+
+function showSkills(box, entries, evidence, audit = false) {
+  const key = (name, path) => JSON.stringify([name, path])
+  const skills = new Map(entries.map(s => [key(s.name, s.path), { ...s, hits:[] }]))
+  for (const c of evidence) {
+    // 只合并已在请求当时核实过的来源。同名但来源不明的证据单列。
+    const name = skillName(c)
+    const id = c.catalogName ? key(c.catalogName, c.catalogPath) : 'unlinked:' + key(name, c.path)
+    if (!skills.has(id)) {
+      if (!audit) continue
+      skills.set(id, { name, path:c.path, source:'未匹配到唯一目录项', hits:[] })
+    }
+    skills.get(id).hits.push(c)
+  }
+  const list = [...skills.values()]
+  for (const entry of list) {
+    entry.ok = entry.hits.some(c => c.status === 'ok')
+    entry.search = [entry.name,entry.description,entry.path,entry.plugin,entry.source,...entry.hits.map(c=>c.path)]
+      .filter(Boolean).join(' ').toLowerCase()
+  }
+  if (audit) list.sort((a,b) => Number(b.ok)-Number(a.ok) || Number(!!b.hits.length)-Number(!!a.hits.length))
+  box.innerHTML = `<div class="filters"><input type="search" placeholder="搜索技能、说明或路径" aria-label="搜索技能、说明或路径">
+    ${audit ? `<select aria-label="按读取状态筛选"><option value="">全部</option><option value="ok">已读取或注入</option>
+      <option value="attempt">仅有尝试</option><option value="none">仅在目录</option></select>` : ''}
+    <small aria-live="polite"></small></div><div class="skillList"></div>`
+  const input = box.querySelector('input'), filter = box.querySelector('select'), target = box.querySelector('.skillList')
+  const count = box.querySelector('small')
+  function render() {
+    const q = input.value.trim().toLowerCase()
+    const matches = list.filter(s => s.search.includes(q) &&
+      (!filter?.value || filter.value === (s.ok ? 'ok' : s.hits.length ? 'attempt' : 'none')))
+    count.textContent = matches.length + '/' + list.length
+    target.innerHTML = matches.map(s => {
+      const last = s.hits.at(-1)
+      const state = s.ok ? 'ok' : last?.status
+      const note = s.ok ? [...new Set(s.hits.filter(c => c.status === 'ok').map(c => c.action.includes('读取') ? '已读取' : '已注入'))].join(' · ')
+        : last ? statuses[state] : '仅在目录'
+      return `<details class="skillEntry"><summary><b>${esc(s.name)}</b>
+        ${audit || s.ok ? `<small class="${state || ''}">${note}</small>` : ''}
+        </summary></details>`
+    }).join('') || empty('没有匹配的技能或记录')
+    target.scrollTop = 0
+    target.querySelectorAll('.skillEntry').forEach((row,i) => {
+      row.ontoggle = () => {
+        if (!row.open || row.children.length > 1) return
+        const entry = matches[i]
+        row.insertAdjacentHTML('beforeend', skillMeta(entry))
+        if (entry.path) attachCopy(row.querySelector('.skillPath button'), () => entry.path)
+        if (!audit) return
+        for (const c of entry.hits.slice().reverse()) {
+          row.insertAdjacentHTML('beforeend', `<button class="skillHit" data-jump="${c.index}">
+            <span>${esc(c.action)} · <small class="${c.status}">${statuses[c.status]}</small>
+            <small>${esc(c.evidence)}${c.path && c.path !== entry.path ? ' · '+esc(c.path) : ''}</small></span>
+            <b>${c.turn} 轮 #${c.seq} ${icon('right')}</b></button>`)
+        }
+        if (Number.isInteger(entry.i)) {
+          const locate = document.createElement('button')
+          locate.className = 'skillLocate'
+          locate.textContent = '查看来源目录 ›'
+          locate.onclick = () => {
+            dialog.close()
+            selectRequest(entry.step)
+            revealCategory(entry.step, 'catalog', entry.i)
+          }
+          row.append(locate)
+        }
+      }
+    })
+  }
+  input.oninput = render
+  if (filter) filter.onchange = render
+  render()
+}
+
+function textSwitch(catalog = false) {
+  return `<div class="seg textSwitch">${catalog ? '<button data-format="catalog">目录</button>' : ''}<button data-format="raw">原文</button><button data-format="markdown">Markdown</button></div>`
 }
 function copyControl() {
   return `<button class="copyPiece icon" title="复制原文" aria-label="复制原文"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="8" width="12" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2"/></svg></button>`
@@ -127,7 +209,7 @@ function attachFormat(toolbar, markdown, update) {
     update(mode)
   }
   for (const b of controls) b.onclick = () => set(b.dataset.format)
-  set(markdown ? 'markdown' : 'raw')
+  set(toolbar.querySelector('[data-format="catalog"]') ? 'catalog' : markdown ? 'markdown' : 'raw')
 }
 function attachFind(body) {
   const box = body.querySelector('.findPiece')
@@ -186,8 +268,20 @@ function printPiece(body, format) {
   const target = body.querySelector('.pieceText')
   const markdown = format === 'markdown'
   target.classList.toggle('markdown', markdown)
-  if (markdown) target.innerHTML = renderMarkdown(body.rawText)
-  else target.innerHTML = '<pre>' + esc(body.rawText) + '</pre>'
+  if (markdown) {
+    let text = body.rawText
+    if (body.querySelector('.skillIntro')) {
+      // 格式化视图只呈现技能正文，复制和原文模式仍保留完整日志。
+      text = text.replace(/^\s*<skill>\s*<name>[^<]+<\/name>\s*<path>[^<]*<\/path>\s*/i,'').replace(/<\/skill>\s*$/i,'')
+      if (text.trimStart().startsWith('{')) {
+        try {
+          const result = JSON.parse(text)
+          if (typeof result.contents === 'string') text = result.contents
+        } catch { /* 尚未加载完整的 JSON 时显示原文 */ }
+      }
+    }
+    target.innerHTML = renderMarkdown(text)
+  } else target.innerHTML = '<pre>' + esc(body.rawText) + '</pre>'
   const input = body.querySelector('.findPiece input')
   if (input?.value) input.oninput()
 }
@@ -200,20 +294,46 @@ async function loadPiece(el) {
   const more = document.createElement('button')
   body.rawText = ''
   let mode, hasMore
-  function textToolbar() {
+  function textToolbar(result) {
+    const catalog = result.skills?.length > 0
     const bar = document.createElement('div')
     bar.className = 'pieceBar'
-    bar.innerHTML = `<b>内容</b><small></small>${textSwitch()}${copyControl()}
+    bar.innerHTML = `<b>内容</b><small></small>${textSwitch(catalog)}${copyControl()}
       <button class="searchPiece icon" title="查找已加载的内容" aria-label="查找已加载的内容">${icon('search')}</button>`
     body.prepend(bar)
     bar.insertAdjacentHTML('afterend', `<div class="findPiece" hidden>
       <input type="search" placeholder="查找已加载的内容…" aria-label="查找已加载的内容"><small></small>
       <button class="findPrev" aria-label="上一个匹配">${icon('left')}</button>
       <button class="findNext" aria-label="下一个匹配">${icon('right')}</button></div>`)
+    if (catalog) {
+      const list = document.createElement('div')
+      list.className = 'skillCatalog'
+      body.append(list)
+      // 输入快照包含这一步之前的读取，当前步骤的工具返回要到下一步才进入上下文。
+      const hits = allCalls.filter(c => c.kind === 'skill' && c.status === 'ok' &&
+        (c.index < request || (c.index === request && c.action === '注入上下文')))
+      showSkills(list, result.skills, hits)
+    }
+    if (result.skill) {
+      const skill = result.skill
+      bar.insertAdjacentHTML('beforebegin', `<div class="skillIntro"><b>${esc(skill.name)}</b>${skillMeta(skill)}</div>`)
+      if (skill.path) attachCopy(body.querySelector('.skillPath button'), () => skill.path)
+    }
     attachFind(body)
     attachCopy(bar.querySelector('.copyPiece'), body.fullText)
     attachFormat(bar, !['calls','definitions','results'].includes(el.dataset.kind), next => {
       mode = next
+      if (catalog) {
+        const compact = next === 'catalog'
+        body.querySelector('.skillCatalog').hidden = !compact
+        body.querySelector('.pieceText').hidden = more.hidden = compact
+        bar.querySelector('.searchPiece').hidden = compact
+        if (compact) {
+          body.querySelector('.findPiece').hidden = true
+          return
+        }
+        if (body.querySelector('.findPiece input').value) body.querySelector('.findPiece').hidden = false
+      }
       printPiece(body, mode)
     })
   }
@@ -260,7 +380,7 @@ async function loadPiece(el) {
       if (!body.querySelector('.pieceText')) {
         body.insertAdjacentHTML('beforeend','<div class="pieceText"></div>')
         if (isSystem) printPiece(body, el.closest('.contents').dataset.format)
-        else textToolbar()
+        else textToolbar(result)
       } else printPiece(body, isSystem ? el.closest('.contents').dataset.format : mode)
       const count = body.querySelector('.pieceBar small')
       if (count) count.textContent = body.rawText.split('\n').length + ' 行' + (hasMore ? ' +' : '')
@@ -535,7 +655,7 @@ function retainReaders(previous) {
       if (offset <= browseList.getBoundingClientRect().bottom) scroll = next.getBoundingClientRect().top - offset
     }
     browseList.scrollTop = scroll
-    if (input?.isConnected && input.matches('.findPiece input')) input.focus({preventScroll:true})
+    if (input?.isConnected && input.matches('.findPiece input,.skillCatalog input')) input.focus({preventScroll:true})
   }
 }
 async function renderBrowser(index = browserIndex, focus) {

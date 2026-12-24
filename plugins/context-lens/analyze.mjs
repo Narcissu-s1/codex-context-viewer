@@ -1,7 +1,7 @@
 import { logRecords } from './media.mjs'
 import { createReadStream, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { Context, attribute, messageKind } from './context.mjs'
+import { Context, attribute, messageKind, skillsFor, resolveSkill } from './context.mjs'
 import { splitMessage } from './segments.mjs'
 import { extractCalls } from './calls.mjs'
 import { activityFor } from './activity.mjs'
@@ -11,6 +11,55 @@ const shortTitle = text => text?.replace(/^[\s#]*Files mentioned by the user:[\s
 
 function isOutput(p) {
   return p.role === 'assistant' || p.type === 'reasoning' || p.type.endsWith('_call')
+}
+
+const planLabels = new Map([['pending','待办'],['in_progress','进行中'],['completed','完成']])
+
+function readPlan(call) {
+  let args = call.arguments
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args) } catch { return }
+  }
+  if (!Array.isArray(args?.plan)) return
+  const steps = new Map()
+  for (const item of args.plan) {
+    const name = typeof item?.step === 'string' && item.step.trim()
+    if (!name || !planLabels.has(item.status) || steps.has(name)) return
+    steps.set(name, item.status)
+  }
+  return steps
+}
+
+function planAccepted(p) {
+  const output = p.output
+  const parts = Array.isArray(output) ? output : [output]
+  const failed = entry => entry?.error || entry?.failure || entry?.isError || entry?.is_error ||
+    entry?.success === false || /failed|error|cancel|denied|aborted|pending|running/i.test(entry?.status)
+  if (failed(p) || parts.some(failed)) return false
+  const text = parts.map(part => typeof part === 'string' ? part : part?.text || '').join('\n').trim()
+  return /^plan updated[.!]?$/i.test(text) || output?.success === true || p.success === true
+}
+
+// 只比较获得明确成功响应的计划。整份清单替换时，不把消失的任务视为已完成。
+function planMilestones(plans) {
+  const markers = new Map()
+  let previous = new Map()
+  for (const {index, steps, accepted} of plans.values()) {
+    if (!accepted) continue
+    const changed = []
+    let completed = 0
+    for (const [name, status] of steps) {
+      if (status === 'completed') completed++
+      if (previous.get(name) !== status) changed.push(shortTitle(name) + '（' + planLabels.get(status) + '）')
+    }
+    previous = steps
+    if (!changed.length) continue
+    const extra = changed.length > 2 ? ' 等 ' + changed.length + ' 项' : ''
+    const title = '计划 · 已完成 ' + completed + '/' + steps.size + ' · ' + changed.slice(0,2).join('、') + extra
+    if (!markers.has(index)) markers.set(index, [])
+    markers.get(index).push(title)
+  }
+  return markers
 }
 
 export function analyze(files, id, cursor) {
@@ -41,7 +90,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
   if (cursor && !resumable) cursor.state = null
   let {requests = [], turns = [], snapshots = [], seen = new Set(), context = new Context(),
     model, limit, base, skipped = 0, lastTotal, hasRecords = false, compressed = false,
-    effort, provider, tracks = [], results = new Map(), skillNames = new Set()} = saved || {}
+    effort, provider, tracks = [], results = new Map(), skillNames = new Set(), plans = new Map()} = saved || {}
   let turn = turns.at(-1), before, pending
   let events = []
   function indexResults(pieces, start, end) {
@@ -65,10 +114,31 @@ async function scan(files, id, filesOnly, signal, cursor) {
     }
     if (pending && !filesOnly) {
       pending.calls = extractCalls(events)
+      // 在证据产生时确定来源，避免后来新增的同名目录改变历史归属。
+      let catalog
+      for (const call of pending.calls) {
+        if (call.kind !== 'skill') continue
+        catalog ??= skillsFor(snapshots[pending.index])
+        const entry = resolveSkill(catalog, call)
+        if (entry) {
+          call.catalogName = entry.name
+          if (entry.path) call.catalogPath = entry.path
+        }
+      }
       pending.timing = timingFor(events, pending, requests[pending.index - 1])
       const summaries = []
       for (const { type, payload } of events) {
-        if (type !== 'response_item' || !payload.type.endsWith('_call')) continue
+        if (type !== 'response_item') continue
+        if (payload.type === 'function_call_output') {
+          const plan = plans.get(payload.call_id)
+          if (plan) plan.accepted ??= planAccepted(payload)
+        }
+        if (!payload.type.endsWith('_call')) continue
+        if (payload.type === 'function_call' && payload.name === 'update_plan' && payload.call_id &&
+            (!payload.namespace || payload.namespace === 'functions') && !plans.has(payload.call_id)) {
+          const steps = readPlan(payload)
+          if (steps) plans.set(payload.call_id, {index:pending.index, steps})
+        }
         const call = context.names.get(payload.call_id)
         if (call?.summary) summaries.push(call.name + ' · ' + call.summary)
       }
@@ -202,7 +272,14 @@ async function scan(files, id, filesOnly, signal, cursor) {
         }
         context.step = before && !pending ? requests.length + 1 : requests.length
         if (p.type.endsWith('_call_output')) {
-          context.skillReads = extractCalls(events).filter(c => c.kind === 'skill' && c.status === 'ok').map(c => c.name)
+          // 旧日志可能先发 token_count，后写回计划工具结果。
+          const plan = own && p.type === 'function_call_output' && plans.get(p.call_id)
+          if (plan) plan.accepted ??= planAccepted(p)
+          // 本次返回本身可能就是读取成功的唯一证据。并发工具的返回按调用 ID 隔离。
+          context.skillEvidence = extractCalls([...events, event]).filter(c =>
+            c.kind === 'skill' && c.status === 'ok' && c.action.includes('读取') &&
+            (!c.callId || c.callId === p.call_id))
+          context.skillReads = context.skillEvidence.map(c => c.name)
         }
         context.ingest(p, source)
         if (own) events.push(event)
@@ -260,7 +337,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
       file:files[0], id, end, hash:hash.digest('hex'), ordinal, inherited, created,
       requests, turns:turns.map(t => ({...t})), snapshots:nextSnapshots, seen, context:next,
       model, limit, base, skipped, lastTotal, hasRecords, compressed, effort, provider,
-      tracks:nextTracks, results:new Map(results), skillNames
+      tracks:nextTracks, results:new Map(results), skillNames, plans
     }
   }
   finish()
@@ -283,6 +360,11 @@ async function scan(files, id, filesOnly, signal, cursor) {
   function link({callId, ...row}) {
     return { ...row, result:results.get(callId) }
   }
-  const linked = requests.map(r => ({...r,files:r.files.map(link),commands:r.commands.map(link)}))
+  const markers = planMilestones(plans)
+  const linked = requests.map(r => {
+    const row = {...r,files:r.files.map(link),commands:r.commands.map(link)}
+    if (markers.has(r.index)) row.milestones = markers.get(r.index)
+    return row
+  })
   return { requests:linked, turns, snapshots, latest, tracks, provider, skills: [...skillNames].sort(), skipped }
 }

@@ -139,9 +139,29 @@
       if (button.dataset.view) {
         runningOnly = button.dataset.view === 'running'
         paint(container, data, network, openSession)
+        window.showTeamRefreshError()
       } else if (button.dataset.thread && button.dataset.thread !== data.id) {
         openSession(button.dataset.thread)
       }
+    }
+  }
+
+  // 提示独立于统计卡和节点内容，同一版本恢复连通时也要清除。
+  window.showTeamRefreshError = () => {
+    const state = active
+    if (!state?.error) return
+    for (const root of [document.getElementById('team'), state.section]) {
+      let notice = root.querySelector('.net-refresh-error')
+      if (!notice) {
+        notice = document.createElement('div')
+        notice.className = 'net-refresh-error'
+        notice.setAttribute('role', 'status')
+        notice.innerHTML = '<span></span><button type="button">重试</button>'
+        root.firstElementChild.after(notice)
+        notice.querySelector('button').onclick = () => refresh(state)
+      }
+      const message = state.paintedAt ? '刷新失败 · 保留 ' + state.paintedAt + ' 的数据' : '读取团队失败'
+      notice.querySelector('span').textContent = message + ' · ' + state.error
     }
   }
 
@@ -152,7 +172,10 @@
     if (!state.job) {
       const args = {op:'network', id, version:state.network?.version}
       state.job = window.queryLens(args, {signal:state.controller.signal}).then(result => {
-        if (!result.unchanged) state.network = result
+        if (!result.unchanged) {
+          if (!result.nodes?.some(node => node.id === id)) throw new Error('未找到当前 Agent 的日志')
+          state.network = result
+        }
         return state.network
       }).finally(() => { state.job = null })
     }
@@ -167,16 +190,24 @@
       if (state !== active || data !== state.data) return
       window.refreshTeamFiles?.(data.id, network)
       if (!state.visible.size || document.hidden) return
+      state.error = ''
+      document.querySelectorAll('.net-refresh-error').forEach(el => el.remove())
+      state.paintedAt = new Date().toLocaleTimeString('zh-CN',{hour12:false})
       if (network.version && state.painted === network.version && state.revision === data.version) return
       paint(section, data, network, openSession)
       window.renderTeam(data, network, openSession)
       state.painted = network.version
       state.revision = data.version
     } catch (error) {
-      if (state !== active || data !== state.data || !state.visible.size) return
-      state.painted = null
-      window.renderTeam(data, null, openSession)
-      section.innerHTML = `<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">读取失败 · ${esc(error.message)}</div>`
+      if (state !== active || data !== state.data) return
+      window.refreshTeamFiles?.(data.id, null, error.message)
+      if (!state.visible.size) return
+      if (!state.paintedAt) {
+        window.renderTeam(data, null, openSession)
+        section.innerHTML = '<div class="card-head"><h2>Agent 网络</h2></div>'
+      }
+      state.error = error.message
+      window.showTeamRefreshError()
     }
   }
 

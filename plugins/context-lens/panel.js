@@ -131,7 +131,9 @@ async function openActivityResult(row) {
   const request = data?.requests[row.index]
   if (!request) return
   const source = row.fileIndex == null ? row : request.files[row.fileIndex]
-  if (!source || (row.path && row.path !== source.path)) return notice('文件记录已变化，请刷新。')
+  if (!source || (row.path && row.path !== source.path) || (row.fileVersion && row.fileVersion !== data.version)) {
+    return notice('文件记录已变化，请刷新。')
+  }
   selectRequest(row.index)
   const target = source.result || request.commands[source.command]?.result
   if (target) {
@@ -151,7 +153,7 @@ async function previewFile(row, agent) {
   const box = $('fileContent')
   $('fileJump').onclick = () => { dialog.close(); openActivityResult(row) }
   try {
-    const result = await queryLens({ op:'filePreview', id, request:row.index, piece:row.fileIndex, version:id === data.id ? data.version : undefined })
+    const result = await queryLens({ op:'filePreview', id, request:row.index, piece:row.fileIndex, version:row.fileVersion ?? (id === data.id ? data.version : undefined) })
     if (!dialog.open || !box.isConnected) return
     if (result.path !== row.path) throw new Error('文件记录已变化，请刷新。')
     const preview = result.preview
@@ -190,6 +192,7 @@ function buildEvents() {
       for (const x of r.injections) add('注入',x.name,x.n,groupKey(x.kind),x.piece)
     }
     if (r.compact) add('压缩','上下文压缩',next ? next.input-r.input : null)
+    for (const name of r.milestones || []) add('计划',name)
     if (prev && r.model !== prev.model) add('模型',prev.model + ' → ' + r.model)
     if (prev && !r.compressed && prev.input > r.input) add('回落','输入减少 · 原因未记录',r.input-prev.input)
     for (const c of r.calls) {
@@ -201,10 +204,10 @@ function buildEvents() {
 }
 const eventStyles = {
   '注入':['+','#a443ff'],'压缩':['↘','#ff535b'],'回落':['↓','#9163fc'],'模型':['⇄','#5470ff'],
-  '协作':['◇','#008ac4'],'读取':['↳','#ff7900'],'提问':['?','#db8800']
+  '协作':['◇','#008ac4'],'读取':['↳','#ff7900'],'提问':['?','#db8800'],'计划':['≡','#008c75']
 }
 function renderEvents() {
-  const options = ['全部', '注入','压缩','回落','模型','协作','读取','提问'].filter(k => ['全部','注入','压缩','模型'].includes(k) || eventRows.some(x=>x.kind===k))
+  const options = ['全部', '注入','压缩','回落','模型','协作','读取','提问','计划'].filter(k => ['全部','注入','压缩','模型'].includes(k) || eventRows.some(x=>x.kind===k))
   if (!options.includes(eventKind)) eventKind = '全部'
   $('eventFilter').innerHTML = options.map(k=>`<button style="--ink:${eventStyles[k]?.[1]||'var(--blue)'}" class="${k===eventKind?'on':''}" data-event="${k}">${k} ${k==='全部'?eventRows.length:eventRows.filter(x=>x.kind===k).length}</button>`).join('')
   $('eventList').innerHTML = eventRows.filter(x=>eventKind==='全部'||x.kind===eventKind).reverse().map(x=>{
@@ -215,36 +218,51 @@ function renderEvents() {
       ${x.n==null?'':`<em class="${x.n<0?'minus':''}">${signedShort(x.n)}</em>`}<small>${stamp(r.time)}</small></button>`
   }).join('') || empty('没有匹配的上下文事件')
 }
+function skillName(c) {
+  return c.catalogName || (c.provider && !c.name.includes(':') ? c.provider + ':' + c.name : c.name)
+}
 function renderCalls() {
   modeButtons('callScope', scope)
   const r = current()
   rows = allCalls.filter(c => scope === 'all' || (scope === 'request' ? c.index === selected : c.turn === r.turn))
-  const known = [...new Set(rows.filter(c => c.kind === 'skill' && c.status === 'ok').map(c => c.name))]
+  const known = [...new Set(rows.filter(c => c.kind === 'skill' && c.status === 'ok').map(skillName))]
   $('skillSummary').innerHTML = `<div class="skillrow"><span>${known.length ? '已读取或注入 · <b>'+known.map(esc).join('、')+'</b>' : '未发现已读取或注入的 Skill'}</span><button id="skills">核对 Skill ${icon('right')}</button></div>`
   $('skills').onclick = checkSkills
+  const tools = rows.filter(c => c.counted)
+  const programs = rows.filter(c => c.program).length
+  const summary = `<div class="callMetrics"><strong>工具调用 ${tools.length}</strong>${
+    Object.entries(statuses).map(([status,label]) => {
+      const count = tools.filter(c => c.status === status).length
+      return count ? `<span class="${status}">${label} ${count}</span>` : ''
+    }).join('')}<span title="有派发记录时仅统计实际派发，程序单独列出">程序 ${programs} 次</span></div>`
   const totals = new Map()
   for (const c of rows) {
-    const key = c.kind + '/' + c.name
-    if (!totals.has(key)) totals.set(key, {kind:c.kind, name:c.name, n:0, ok:0})
-    const total = totals.get(key)
-    total.n++
-    if (c.status === 'ok') total.ok++
+    const sources = c.sources || { [c.kind]:c.kind === 'skill' ? skillName(c) : c.name }
+    for (const [kind, name] of Object.entries(sources)) {
+      const key = kind + '/' + name
+      if (!totals.has(key)) totals.set(key, {kind, name, n:0, ok:0})
+      const total = totals.get(key)
+      total.n++
+      if (c.status === 'ok') total.ok++
+    }
   }
   const byName = [...totals.values()].sort((a,b) => b.n-a.n)
-  $('callCounts').innerHTML = byName.length ? '<small>按名称汇总 · 已确认 / 全部记录</small><div>' +
-    byName.map(c => `<button data-kind="${c.kind}" data-name="${esc(c.name)}" title="筛选${kinds[c.kind]} · ${esc(c.name)}">${esc(c.name)} <b>${c.ok}/${c.n}</b></button>`).join('') + '</div>' : ''
+  $('callCounts').innerHTML = summary + (byName.length ? '<small>各类证据 · 已确认 / 全部记录</small><div class="callNames">' +
+    byName.map(c => `<button data-kind="${c.kind}" data-name="${esc(c.name)}" title="筛选${kinds[c.kind]} · ${esc(c.name)}">${esc(c.name)} <b>${c.ok}/${c.n}</b></button>`).join('') + '</div>' : '')
   filterCalls()
 }
 function filterCalls() {
   const q = $('callSearch').value.trim().toLowerCase()
   const kind = $('kind').value
   $('callCounts').querySelectorAll('button').forEach(b => b.classList.toggle('on',b.dataset.kind === kind && b.dataset.name.toLowerCase() === q))
-  const results = rows.filter(c => (!kind || kind === c.kind) && [c.name,c.action,c.evidence].some(x=>x.toLowerCase().includes(q)))
+  const results = rows.filter(c => (!kind || kind === c.kind || c.sources?.[kind]) &&
+    [c.kind === 'skill' ? skillName(c) : c.name,c.action,c.evidence,c.path].some(x=>x?.toLowerCase().includes(q)))
   $('callList').innerHTML = results.slice().reverse().map(c => {
-    const title = c.name === c.action ? esc(c.name) : esc(c.name)+' · '+esc(c.action)
-    return `<div class="call"><span class="tag ${c.kind}">${kinds[c.kind]}</span><div>
+    const name = c.kind === 'skill' ? skillName(c) : c.name
+    const title = name === c.action ? esc(name) : esc(name)+' · '+esc(c.action)
+    return `<div class="call"><span class="tag ${c.kind}">${c.program ? '程序' : kinds[c.kind]}</span><div>
       <b>${title}</b><span class="status ${c.status}">${statuses[c.status]}</span>
-      <small>${esc(c.evidence)}</small></div>
+      <small>${esc(c.evidence)}${!c.counted && c.kind !== 'skill' ? ' · 不另计次数' : ''}</small></div>
       <button data-jump="${c.index}" title="定位到第 ${c.turn} 轮第 ${c.seq} 次请求">${c.turn} 轮 #${c.seq}</button></div>`
   }).join('') || empty(rows.length ? '没有符合筛选条件的记录' : '此范围内没有调用记录')
 }
@@ -265,7 +283,7 @@ function renderSession(change) {
   const turns = data.turns.filter(t => t.count)
   $('turnPicker').innerHTML = option(0, '全部 '+turns.length+' 轮') + turns.map(t => option(t.n, `第 ${t.n} 轮 · ${t.title||'无文字输入'} · ${t.count} 步`)).join('')
   $('stepPicker').innerHTML = option(data.requests.length, '当前') + data.requests.map(r => option(r.index, `T${r.turn} · S${r.seq}`)).join('')
-  $('skillCount').textContent = ' · '+new Set(allCalls.filter(c=>c.kind==='skill' && c.status==='ok').map(c=>c.name)).size+' Skill'
+  $('skillCount').textContent = ' · '+new Set(allCalls.filter(c=>c.kind==='skill' && c.status==='ok').map(skillName)).size+' Skill'
   const reqs = data.requests
   $('footer').textContent = `${turns.length} 轮 · ${reqs.length} 次请求 · 累计输入 ${fmt(sum(reqs,'input'))} · 累计输出 ${fmt(sum(reqs,'output'))} · ${when(reqs.at(-1).time,true)} 更新。分类与耗时按本地记录估算。` + (data.skipped ? ` 跳过 ${data.skipped} 条不完整记录。` : '')
   buildEvents()
@@ -302,35 +320,22 @@ function modal(title, html) {
 function searchField(hint) {
   return `<label>${icon('search')}<input id="lookup" placeholder="${hint}" aria-label="${hint}" autocomplete="off"></label>`
 }
-function checkSkills() {
-  const confirmed = rows.filter(c => c.kind === 'skill')
-  const names = [...data.skills]
-  const hits = new Map()
-  for (const c of confirmed) {
-    const matched = names.filter(s => s.toLowerCase().split(':').at(-1) === c.name.toLowerCase())
-    const name = names.includes(c.name) ? c.name : matched.length === 1 ? matched[0] : c.name
-    if (!names.includes(name)) names.push(name)
-    if (!hits.has(name)) hits.set(name,[])
-    hits.get(name).push(c)
-  }
-  names.sort((a,b) => Number(hits.has(b)) - Number(hits.has(a)) || a.localeCompare(b))
+async function checkSkills() {
+  const range = scope === 'turn' ? round() : scope === 'request' ? [current()] : data.requests
+  const query = {op:'skills',id:data.id,version:data.version,request:range.at(-1).index,compare:range[0].index}
+  const evidence = rows.filter(c => c.kind === 'skill')
   modal('核对 Skill · ' + ({request:'所选请求',turn:'所选轮次',all:'全会话'})[scope],
-    `<p>对照会话中记录的 Skill 目录与所选范围内的读取和注入证据。目录展示不计调用，日志无法证明模型是否遵循了指令。</p>
-    <div class="filters">${searchField('输入 Skill 名称')}</div><div id="matches"></div>`)
-  function search() {
-    const q = $('lookup').value.toLowerCase().trim()
-    $('matches').innerHTML = names.filter(n => n.toLowerCase().includes(q)).map(n => {
-      const calls = hits.get(n) || []
-      const ok = calls.filter(c => c.status === 'ok')
-      const c = ok.at(-1) || calls.at(-1)
-      const note = c ? (ok.length ? c.action : statuses[c.status]) + ' · '+c.turn+' 轮 #'+c.seq : '未见读取或注入'
-      return c ? `<button class="result" data-jump="${c.index}"><b>${esc(n)}</b><small class="${c.status}">${esc(note)}</small></button>` :
-        `<div class="result split"><span>${esc(n)}</span><small>${note}</small></div>`
-    }).join('') || empty('会话目录与调用记录中没有匹配项')
+    `<p>目录显示所选范围内可用的技能。展开查看读取或注入记录，点击轮次可回到对应请求。日志无法证明模型是否遵循了技能指令。</p>
+    <div id="skillAudit">${empty('正在核对技能目录…')}</div>`)
+  const box = $('skillAudit')
+  try {
+    const {skills} = await queryLens(query)
+    if (!box.isConnected || !dialog.open) return
+    showSkills(box, skills, evidence, true)
+    box.querySelector('input').focus({preventScroll:true})
+  } catch (error) {
+    box.textContent = error.message
   }
-  $('lookup').oninput = search
-  search()
-  $('lookup').focus()
 }
 async function showDetail(r = current()) {
   modal(`输入来源 · 第 ${r.turn} 轮 #${r.seq}`,empty('正在计算…'))
@@ -566,7 +571,7 @@ $('help').onclick = () => modal('统计说明',`
   <b>时间线和浏览器</b><p>步骤对应一次模型请求，轮次取末次输入。增量按相邻两根柱的分类差值绘制。悬停预览整轮和该步的摘要、上下文与文件，移开还原。点击柱子固定，左右键换步。展开右侧分类只看该类的变化，合上还原。总览可以滚轮缩放，DNA 模式按输入条目原始顺序着色。浏览器单独选择比前步或比前轮，绿色为新增，红色为移除。</p>
   <b>实测与估算</b><p>当前上下文卡使用最近一次实测输入。浏览器的“当前”包含该请求之后的工具返回和消息，展示下一次输入的可见内容估值。按模型选择 o200k_base 或 cl100k_base，缺少映射时使用前者近似。图片按尺寸和模型规则估算。估值超出实测时等比缩放，缺口列为未归因。点击时间线下的估算按钮查看详情。缓存已包含在输入，推理已包含在输出。</p>
   <b>事件与计时</b><p>输入回落不一定代表剪枝。仅日志明确标记时记录压缩。模型请求与工具按日志时间估算，缺失阶段不拆算。不按未知的代理费率估价。</p>
-  <b>功能调用</b><p>Skill 目录只表示可用，实际注入和成功读取另有记录。脚本调用缺少执行证据时标为线索。识别到的技能文件返回归入技能注入。子代理用量单独查看。</p>
+  <b>功能调用</b><p>工具调用包含失败和未见结果的请求。程序有实际派发时按派发次数统计，无派发时按程序本身计一次。脚本中的方法名、同一调用的其他身份和 Skill 证据不另计次数。核对 Skill 可按名称、说明或路径搜索，展开查看读取或注入依据。目录仅表示可用。</p>
   <b>团队文件活动</b><p>切换到整个团队后可按 Agent 筛选。选中历史步骤时按时间对齐其他线程。展开文件可查看日志中保留的工具输出或补丁，也可跳到来源会话。预览不读取磁盘当前版本。</p>
   <b>本机数据</b><p>只读本机 Codex 会话日志，展开条目时再加载其记录内容。不读取未记录的思考过程，也不会主动访问附件链接。</p>`)
 setInterval(() => {

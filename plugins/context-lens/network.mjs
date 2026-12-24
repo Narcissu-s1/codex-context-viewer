@@ -1,4 +1,4 @@
-import { usageLedger, taskClock, efficiency, sumUsage } from './team-metrics.mjs'
+import { usageLedger, taskClock, efficiency, sumUsage, mergeIntervals, pulsePoints } from './team-metrics.mjs'
 import { createHash } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -17,8 +17,17 @@ async function summarize(thread) {
   const clock = taskClock()
   const ledger = usageLedger()
   const edges = new Set()
-  let parentHint
+  const compactions = new Set()
+  let parentHint, inheritedHistory = false
   result.skipped = 0
+
+  function recordSpawn(child, time, batch) {
+    const edge = children.get(child) || { messages:0 }
+    edge.started = true
+    if (Number.isFinite(time)) edge.time ??= time
+    if (batch) edge.batch = batch
+    children.set(child, edge)
+  }
 
   for (const file of new Set(thread.files)) {
     const stream = createReadStream(file)
@@ -29,13 +38,18 @@ async function summarize(thread) {
       if (!line.trim()) continue
       ordinal++
       const head = line.slice(0, 512)
-      if (ordinal && !activityRow.test(head) && /"type"\s*:\s*"(?:response_item|compacted|event_msg)"/.test(head)
-          && !(line.length > 512 && head.includes('"event_msg"') && activityRow.test(line))) {
+      const kind = head.match(/"type"\s*:\s*"([^"]+)"/)?.[1]
+      const skipEvent = kind === 'event_msg' && !activityRow.test(head) && (line.length <= 512 || !activityRow.test(line))
+      if (ordinal && (kind === 'response_item' || kind === 'compacted' || skipEvent)) {
         // 未完成任务只算到最后可见事件，避免为一张图片解析整行。
-        if (result.status === 'running' && ordinal > inherited) {
-          const t = Date.parse(head.match(/"timestamp"\s*:\s*"([^"]+)"/)?.[1])
-          const owner = head.match(/"thread_id"\s*:\s*"([^"]+)"/)?.[1]
-          if ((!owner || owner === thread.id) && Number.isFinite(t)) result.time = Math.max(result.time ?? t,t)
+        if ((result.status === 'running' || kind === 'compacted') && ordinal > inherited) {
+          const header = kind === 'compacted' ? head.split('"replacement_history"',1)[0] : head
+          const t = Date.parse(header.match(/"timestamp"\s*:\s*"([^"]+)"/)?.[1])
+          const owner = header.match(/"thread_id"\s*:\s*"([^"]+)"/)?.[1]
+          if (!owner || owner === thread.id) {
+            if (kind === 'compacted') compactions.add(Number.isFinite(t) ? t : null)
+            if (result.status === 'running' && Number.isFinite(t)) result.time = Math.max(result.time ?? t,t)
+          }
         }
         continue
       }
@@ -45,6 +59,7 @@ async function summarize(thread) {
       if (!p || typeof p !== 'object') { result.skipped++; continue }
       if (!ordinal && row.type === 'session_meta') {
         inherited = Number.isSafeInteger(p.subagent_history_start_ordinal) ? p.subagent_history_start_ordinal : 0
+        if (inherited > 0) inheritedHistory = true
         created = Math.floor(Date.parse(p.timestamp) / 1000)
         parentHint ||= p.parent_thread_id
         const spawn = p.source?.subagent?.thread_spawn
@@ -68,7 +83,9 @@ async function summarize(thread) {
       const previous = result.time
       const time = Date.parse(row.timestamp)
       if (Number.isFinite(time)) result.time = Math.max(result.time ?? time,time)
-      if (row.type === 'token_usage_record') {
+      if (row.type === 'compacted') {
+        compactions.add(Number.isFinite(time) ? time : null)
+      } else if (row.type === 'token_usage_record') {
         if (!p.usage) result.skipped++
         else ledger.record(p,true,row.timestamp)
       } else if (row.type === 'turn_context') {
@@ -88,7 +105,7 @@ async function summarize(thread) {
           if (Number.isFinite(at)) clock.record(p,at,previous)
           else result.skipped++
         } else if (p.type === 'collab_agent_spawn_end' && p.new_thread_id) {
-          children.set(p.new_thread_id, { started:true, messages:children.get(p.new_thread_id)?.messages || 0 })
+          recordSpawn(p.new_thread_id, time)
         } else if (p.type === 'item_completed') {
           const item = p.item
           if (item?.type === 'SubAgentActivity' && item.agent_thread_id) {
@@ -96,14 +113,16 @@ async function summarize(thread) {
             const key = JSON.stringify([item.id || row.timestamp,child,item.kind])
             if (edges.has(key)) continue
             edges.add(key)
-            const edge = children.get(child) || { started: false, messages: 0 }
-            if (item.kind === 'started') edge.started = true
-            if (item.kind === 'interacted') edge.messages++
-            children.set(child, edge)
+            if (item.kind === 'started') recordSpawn(child, time)
+            else {
+              const edge = children.get(child) || { started:false, messages:0 }
+              if (item.kind === 'interacted') edge.messages++
+              children.set(child, edge)
+            }
           } else if (item?.type === 'CollabAgentToolCall' && /spawn/i.test(item.tool)) {
             if (!Array.isArray(item.receiver_thread_ids)) continue
             for (const child of item.receiver_thread_ids) {
-              children.set(child, { started:true, messages:children.get(child)?.messages || 0 })
+              recordSpawn(child, time, item.receiver_thread_ids.length > 1 ? item.id : undefined)
             }
           }
         }
@@ -111,9 +130,10 @@ async function summarize(thread) {
     }
   }
   const { intervals, ms, incomplete } = clock.finish(result.time)
-  Object.assign(result, ledger.finish(), { ms, incomplete })
+  const series = []
+  Object.assign(result, ledger.finish(series), { ms, incomplete })
   if (result.skipped) result.usage.partial = true
-  return { result, children, intervals, parentHint }
+  return { result, children, intervals, parentHint, inheritedHistory, compactions, series:Float64Array.from(series) }
 }
 
 async function readThread(thread) {
@@ -137,7 +157,7 @@ async function readThread(thread) {
   }
 }
 
-export async function networkFor(threads, id, previousVersion) {
+async function familyFor(threads, id) {
   const family = new Map()
   const missing = new Set()
   async function find(key) {
@@ -198,13 +218,37 @@ export async function networkFor(threads, id, previousVersion) {
   for (const node of nodes) {
     hash.update(JSON.stringify([node.id,node.parent,node.title,node.fileVersion,node.status,node.messages]))
   }
-  const version = hash.digest('base64url')
+  return {version:hash.digest('base64url'), nodes, missing:missing.size, family}
+}
+
+export async function networkFor(threads, id, previousVersion) {
+  const {version, nodes, missing, family} = await familyFor(threads, id)
   if (previousVersion === version) return { unchanged:true }
   const usage = sumUsage(nodes.map(n => n.usage))
-  if (missing.size) usage.partial = true
+  if (missing) usage.partial = true
   return {
-    version, nodes, missing:missing.size, usage, main:nodes[0]?.usage,
+    version, nodes, missing, usage, main:nodes[0]?.usage,
     children:sumUsage(nodes.slice(1).map(n => n.usage)),
     efficiency:efficiency(nodes.flatMap(n => family.get(n.id).intervals))
   }
+}
+
+// 与团队摘要复用同一次轻量扫描。只有打开时间线才展开每步的输入和事件。
+export async function pulseFor(threads, id, previousVersion) {
+  const {version, nodes, missing, family} = await familyFor(threads, id)
+  if (previousVersion === version) return { unchanged:true }
+  const tracks = nodes.map(({id, parent, title, groups}) => {
+    const {series, intervals, inheritedHistory, compactions, children} = family.get(id)
+    const events = Array.from(compactions, time => ({kind:'compact', time}))
+    for (const [child, edge] of children) {
+      if (!edge.started) continue
+      const event = {kind:'spawn', child, time:edge.time ?? null}
+      if (edge.batch) event.batch = edge.batch
+      events.push(event)
+    }
+    events.sort((a,b) => (a.time ?? Infinity) - (b.time ?? Infinity))
+    return {id, parent, title, inherited:inheritedHistory, intervals, events, points:pulsePoints(series, groups)}
+  })
+  const intervals = mergeIntervals(tracks.flatMap(node => node.intervals))
+  return {version, missing, intervals, nodes:tracks}
 }

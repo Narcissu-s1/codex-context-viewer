@@ -164,7 +164,10 @@ em.minus,.gone em{color:var(--red);background:color-mix(in srgb,var(--red) 10%,t
 .skillrow button{white-space:nowrap;padding:3px;font-weight:600}
 .filters{gap:8px;font-size:13px;margin-bottom:10px}
 #callList{max-height:410px;overflow:auto;scrollbar-width:thin}
-#callCounts>div{display:flex;flex-wrap:wrap;gap:5px;max-height:94px;overflow:auto;margin:6px 0 13px;scrollbar-width:thin}
+.callMetrics,.callNames{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 13px;align-items:center}
+.callMetrics span{font-size:12px;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.callMetrics strong{margin-right:5px}
+.callNames{max-height:94px;overflow:auto}
 #callCounts button{background:var(--bg);padding:4px 7px;font-size:12px;overflow-wrap:anywhere}
 #callCounts button b{color:var(--muted)}
 #callCounts button.on,#callCounts button:hover{color:var(--accent);background:var(--tint)}

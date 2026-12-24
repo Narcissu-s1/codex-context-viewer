@@ -102,14 +102,14 @@
   }
 
   const defaults = {agent:'',model:'',effort:''}
-  let thread, filters, duplicateJob, dimension
+  let thread, filters, duplicateJob, dimension, pulse
   window.renderTeam = (data,network,openSession) => {
     const root = document.getElementById('team')
     if (!root) return
     if (!network?.nodes?.length) {
       root.onclick = root.onchange = null
       if (!data) {
-        thread = filters = duplicateJob = null
+        thread = filters = duplicateJob = pulse = null
         root.replaceChildren()
         return
       }
@@ -120,6 +120,7 @@
       thread = data.id
       filters = {...defaults}
       dimension = 'both'
+      pulse = window.createPulse(data.id, {nodeName, duration, compact, exact, esc})
       duplicateJob = null
       root.replaceChildren()
     }
@@ -183,6 +184,7 @@
           <div>${rows.length ? tokenCards(total)+distribution(rows,total.total) : '<div class="empty">当前筛选没有匹配的用量记录</div>'}</div>
           <div>${runtime(network)}</div>
         </div>
+        <details data-team-panel="pulse"><summary>团队时间线 <small>输入增量 · 当前会话与其他 Agent</small></summary><div class="pulse"></div></details>
         ${agentList(entries,data.id)}
         <details data-team-panel="duplicates"><summary>重复上下文 <small>整个团队 · Token 估算</small></summary><div class="team-duplicates"></div></details>
         <details data-team-panel="notes"><summary>指标说明</summary>
@@ -195,6 +197,8 @@
       root.querySelectorAll('.team-scroll').forEach((el,i)=>el.scrollTop = scroll[i] || 0)
       const panel = root.querySelector('[data-team-panel=duplicates]')
       panel.ontoggle = () => loadDuplicates(panel)
+      pulse(root.querySelector('[data-team-panel=pulse]'), nodes, version, {...filters})
+      window.showTeamRefreshError?.()
     }
     root.onchange = event => {
       const key = event.target.dataset.teamFilter

@@ -1,13 +1,15 @@
 import { readdirSync, readFileSync, statSync, openSync, readSync, closeSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 import { analyze, analyzeFiles } from './analyze.mjs'
-import { explain, browse, readPiece } from './context.mjs'
+import { explain, browse, readPiece, skillsFor } from './context.mjs'
 import { sumUsage } from './team-metrics.mjs'
 import { duplicateStats } from './duplicates.mjs'
 import { createVersionChecker } from './version.mjs'
 import manifest from './plugin.json' with { type:'json' }
-import { networkFor } from './network.mjs'
+import { networkFor, pulseFor } from './network.mjs'
+import { buildPulse } from './pulse-model.mjs'
 
 const home = process.env.CODEX_HOME || join(homedir(), '.codex')
 const root = join(home, 'sessions')
@@ -15,9 +17,27 @@ const checkVersion = createVersionChecker(join(home, 'cache', manifest.name))
 const threads = new Map()
 const fileInfo = new Map()
 const agentUsage = new Map()
+const historical = new Set(['browse','detail','piece','skills','command','filePreview'])
+const stale = '会话记录已变化，请刷新后重试。'
 let scanned = 0
 let directory
 let cache
+
+// 只核对文件身份与元数据，版本号不暴露磁盘路径，也不需要重新读取日志正文。
+function revisionOf(thread) {
+  const hash = createHash('sha256').update(thread.id)
+  for (const file of thread.files) {
+    const s = statSync(file, {bigint:true, throwIfNoEntry:false})
+    if (!s) throw new Error(stale)
+    hash.update(file).update([s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':'))
+  }
+  return hash.digest('hex').slice(0,24)
+}
+
+// 扫描期间仍在写入时，结果只能凭缓存查询，不能事后按扫描前的版本从磁盘重建。
+function scannedVersion(thread, revision) {
+  return revisionOf(thread) === revision ? revision : randomUUID()
+}
 
 function inspectEnds(file, stat) {
   const stamp = stat.size + '-' + stat.mtimeMs
@@ -134,8 +154,9 @@ async function teamFiles(thread, revision, signal) {
         bytes -= item.bytes
         fileCache.delete(key)
       }
+      entry.revision = scannedVersion(thread, revision)
       entry.done = true
-      return files
+      return { rows:files, version:entry.revision }
     }).catch(error => {
       if (fileCache.get(id) === entry) fileCache.delete(id)
       throw error
@@ -149,13 +170,30 @@ async function teamFiles(thread, revision, signal) {
   }
   signal?.addEventListener('abort', release, {once:true})
   try {
-    const rows = await entry.job
+    const result = await entry.job
     signal?.throwIfAborted()
-    return rows
+    return result
   } finally {
     signal?.removeEventListener('abort', release)
     if (!signal?.aborted) release()
   }
+}
+
+function skillRange(data, end, start) {
+  const { snapshots, latest, requests } = data
+  const at = i => i === snapshots.length ? latest : snapshots[i]
+  if (start == null || Number(start) === -1) return skillsFor(at(end))
+  const from = Number(start)
+  if (!Number.isInteger(from) || from < 0 || from > end) throw new Error('无效的技能查询范围。')
+  const entries = new Map()
+  for (let i = from; i <= end; i++) {
+    const snap = at(i)
+    // 同一段历史中只在目录变化时重新解析，保留已被后续目录替换的旧条目。
+    if (i > from && i < snapshots.length && snap.history === snapshots[i-1].history &&
+        !requests[i].injections.some(item => item.kind === 'catalog')) continue
+    for (const skill of skillsFor(snap)) entries.set(skill.name + '\0' + (skill.path || ''), skill)
+  }
+  return [...entries.values()]
 }
 
 export async function getData(args, signal) {
@@ -179,24 +217,32 @@ export async function getData(args, signal) {
     return stats
   }
   if (op === 'network') return networkFor(threads, id, version)
-  // 浏览和展开复用面板上这版请求的边界，避免日志刚追加就把“当前”解读成下一步。
-  const pinned = version && cache?.id === id && cache.version === version &&
-    ['browse','detail','piece','command','filePreview'].includes(op)
-  const revision = pinned ? version : thread.files.map(file => {
-    const s = statSync(file)
-    return s.size + '-' + s.mtimeMs
-  }).join('.')
+  if (op === 'pulse') return pulseFor(threads, id, version)
+  // 优先读面板展示的原快照。若已被其他会话挤出，仅允许在原版本上重建。
+  const pinned = version != null && historical.has(op)
+  const savedFiles = op === 'filePreview' && fileCache.get(id)
+  const retained = pinned && ((cache?.id === id && cache.version === version) ||
+    (savedFiles?.revision === version && !savedFiles.controller.signal.aborted))
+  const revision = retained ? version : revisionOf(thread)
+  if (pinned && revision !== version) throw new Error(stale)
   if (op === 'inspect' && version === revision) return { unchanged: true }
   if (op === 'files') {
-    const rows = await teamFiles(thread, revision, signal)
-    return { files:rows.map(briefFile) }
+    const result = await teamFiles(thread, revision, signal)
+    return { files:result.rows.map(briefFile), version:result.version }
   }
   if (op === 'filePreview') {
     const index = Number(request), fileIndex = Number(piece)
     if (!Number.isInteger(index) || !Number.isInteger(fileIndex)) throw new Error('无效的文件记录。')
-    const row = cache?.id === id && cache.version === revision
-      ? (await cache.result).requests[index]?.files[fileIndex]
-      : (await teamFiles(thread, revision, signal)).find(f => f.index === index && f.fileIndex === fileIndex)
+    let row
+    if (cache?.id === id && cache.version === revision) {
+      const active = cache
+      row = (await active.result).requests[index]?.files[fileIndex]
+      if (pinned && active.version !== version) throw new Error(stale)
+    } else {
+      const result = await teamFiles(thread, revision, signal)
+      if (pinned && result.version !== version) throw new Error(stale)
+      row = result.rows.find(f => f.index === index && f.fileIndex === fileIndex)
+    }
     if (!row) throw new Error('文件记录已变化，请刷新。')
     return { path:row.path, preview:row.preview || null }
   }
@@ -215,29 +261,36 @@ export async function getData(args, signal) {
   }
   if (cache?.id !== id || cache.version !== revision) {
     const cursor = { state:cache?.id === id ? cache.cursor.state : null }
-    cache = { id, version: revision, cursor, result: analyze(thread.files, id, cursor) }
+    const entry = { id, version: revision, cursor }
+    entry.result = analyze(thread.files, id, cursor).then(data => {
+      entry.version = scannedVersion(thread, revision)
+      return data
+    })
+    cache = entry
   }
   const active = cache
   const data = await active.result.catch(error => {
     if (cache === active) cache = null
     throw error
   })
+  if (pinned && active.version !== version) throw new Error(stale)
   const { snapshots, latest, ...summary } = data
   if (op === 'inspect') {
     const requests = summary.requests.map(r => ({
       ...r, files:r.files.map(briefFile), commands: r.commands.map(({ script, ...brief }) => brief)
     }))
-    return { ...summary, requests, id, title: thread.title || describe(thread).title, version: revision }
+    return { ...summary, requests, id, title: thread.title || describe(thread).title, version: active.version }
   }
   if (op === 'command') {
     const cmd = data.requests[Number(request)]?.commands?.[Number(piece)]
     if (!cmd) throw new Error('未找到命令记录。')
     return { text: cmd.script, truncated: cmd.truncated }
   }
-  if (op === 'browse' || op === 'piece') {
+  if (op === 'browse' || op === 'piece' || op === 'skills') {
     const n = Number(request)
     const snap = n === snapshots.length ? latest : snapshots[n]
     if (!Number.isInteger(n) || !snap) throw new Error('未找到请求记录。')
+    if (op === 'skills') return { skills:skillRange(data,n,compare) }
     if (op === 'piece') return readPiece(snap, Number(piece), Number(offset))
     return browse(snap, snapshots[Number(compare)])
   }
@@ -255,6 +308,6 @@ export function page() {
     .replace('<!--VERSION-->', manifest.version)
     .replace('/*STYLE*/', () => ['panel','stats','activity','network','team','browser'].map(s => load(s + '.css')).join('\n'))
     .replace('/*BRIDGE*/', () => load('bridge.js'))
-    .replace('/*APP*/', () => 'window.teamMath = {sumUsage:' + sumUsage.toString() + '};\n' +
-      ['stats','activity','team','network','panel','timeline','browser','version'].map(s => load(s + '.js')).join('\n;\n'))
+    .replace('/*APP*/', () => 'window.teamMath = {sumUsage:' + sumUsage.toString() + ',buildPulse:' + buildPulse.toString() + '};\n' +
+      ['stats','activity','pulse','team','network','panel','timeline','browser','version'].map(s => load(s + '.js')).join('\n;\n'))
 }

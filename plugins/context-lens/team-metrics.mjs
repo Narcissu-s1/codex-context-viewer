@@ -86,10 +86,10 @@ export function usageLedger() {
     if (!row || (row.total === 0 && !row.input && !row.output)) return
     configure(p)
     if (direct) directTurns.add(key)
-    records.push({ ...row, direct, turn:key, response, model:model || '未知', effort:effort || '未知' })
+    records.push({ ...row, direct, turn:key, response, timestamp, model:model || '未知', effort:effort || '未知' })
   }
 
-  function finish() {
+  function finish(series) {
     const groups = new Map()
     let lastInput = null
     for (const row of records) {
@@ -97,16 +97,44 @@ export function usageLedger() {
       if (!row.direct && (row.response ? seen.has('record:' + row.response) : directTurns.has(row.turn))) continue
       lastInput = row.input
       const key = JSON.stringify([row.model,row.effort])
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key).push(row)
+      if (!groups.has(key)) groups.set(key, {index:groups.size, rows:[]})
+      const group = groups.get(key)
+      group.rows.push(row)
+      // 只保存去重后的时间、输入和分组下标。NaN 占位避免把缺失用量当成零。
+      series?.push(Date.parse(row.timestamp), row.input ?? NaN, group.index)
     }
-    const distribution = Array.from(groups.values(), rows => ({
+    const distribution = Array.from(groups.values(), ({rows}) => ({
       model:rows[0].model, effort:rows[0].effort, ...sumUsage(rows)
     }))
     const usage = sumUsage(distribution)
     return { groups:distribution, usage, input:lastInput, total:usage.total, steps:usage.steps, model, effort }
   }
   return { configure, inherit, record, finish }
+}
+
+// 增量以本节点上一次可见输入为基准，之后再进行模型、强度或时段筛选。
+export function pulsePoints(series, groups) {
+  const points = []
+  let previous = 0
+  for (let i = 0; i < series.length; i += 3) {
+    const time = Number.isFinite(series[i]) ? series[i] : null
+    const input = Number.isFinite(series[i+1]) ? series[i+1] : null
+    const {model, effort} = groups[series[i+2]]
+    const delta = input == null ? null : Math.max(0, input - previous)
+    if (input != null) previous = input
+    points.push({time, input, delta, model, effort})
+  }
+  return points
+}
+
+export function mergeIntervals(intervals) {
+  const merged = []
+  for (const [a,b] of intervals.sort((x,y) => x[0]-y[0])) {
+    const previous = merged.at(-1)
+    if (previous && previous[1] >= a) previous[1] = Math.max(previous[1],b)
+    else merged.push([a,b])
+  }
+  return merged
 }
 
 // 一个节点内先取并集，即使出现重复结束事件，同一毫秒也只属于这个节点一次。
@@ -139,12 +167,7 @@ export function taskClock() {
       if (end >= start) intervals.push([start,end])
       incomplete++
     }
-    const merged = []
-    for (const [a,b] of intervals.sort((x,y) => x[0]-y[0])) {
-      const previous = merged.at(-1)
-      if (previous && previous[1] >= a) previous[1] = Math.max(previous[1],b)
-      else merged.push([a,b])
-    }
+    const merged = mergeIntervals(intervals)
     return { intervals:merged, incomplete, ms:merged.reduce((sum,[a,b]) => sum+b-a,0) }
   }
   return { record, finish }

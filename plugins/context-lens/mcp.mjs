@@ -11,7 +11,7 @@ const resource = {
 // 客户端可能保留升级前的页签地址，旧进程的安装目录也可能已被清理。
 const panelHtml = page();
 const legacyPanel = /^ui:\/\/context-lens\/panel-\d+\.\d+\.\d+\.html$/;
-const queryTypes = ['sessions', 'inspect', 'detail', 'browse', 'piece', 'network', 'agent', 'command', 'files', 'filePreview', 'duplicates', 'version'];
+const queryTypes = ['sessions', 'inspect', 'detail', 'browse', 'piece', 'skills', 'network', 'pulse', 'agent', 'command', 'files', 'filePreview', 'duplicates', 'version'];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const tools = [
   {

@@ -57,6 +57,29 @@
 #browseList .pieceText pre { max-height:none; padding:0; background:transparent }
 #browseList .pieceText mark { background:#ffe498; color:#402909 }
 #browseList .pieceText mark.matched { background:#ffa854 }
+.skillList,.skillIntro { overflow-wrap:anywhere; user-select:text }
+.skillEntry { border-bottom:1px solid var(--line); padding:2px 0 }
+.skillEntry summary b { margin-right:auto; min-width:0; font-weight:500 }
+.skillEntry[open] summary,.skillIntro { color:var(--accent); background:var(--tint); border-radius:4px }
+.skillMeta { display:grid; gap:4px; padding:6px 9px; color:var(--text); line-height:1.65 }
+.skillPath,.skillHit { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.skillPath code { font:12px/1.6 var(--code-font); min-width:0 }
+.skillPath button,.skillLocate,.skillHit b { color:var(--accent); font-size:12px; white-space:nowrap; flex:none }
+.skillHit { width:100%; text-align:left; font-size:13px; padding:7px 9px; border-top:1px dashed var(--line) }
+.skillHit span { min-width:0 }
+.skillHit span small:last-child { display:block }
+.skillHit b svg { width:12px }
+.skillCatalog .filters { margin:7px }
+.skillCatalog .filters small { white-space:nowrap }
+.skillCatalog .skillList { max-height:300px; overflow:auto; padding:0 8px }
+.skillCatalog .skillMeta { padding-left:18px }
+.skillIntro { margin:6px; padding:6px 9px }
+.skillIntro .skillMeta { padding:2px 0 0 }
+#skillAudit .filters small,.skillEntry summary small { white-space:nowrap }
+#skillAudit .filters select { flex:none; max-width:38% }
+#browseList .pieceBar:has([data-format="catalog"]) { flex-wrap:wrap }
+#browseList .pieceBar:has([data-format="catalog"]) b { display:none }
+#browseList .pieceBar:has([data-format="catalog"]) small { margin-right:auto }
 #browseList .markdown,
 #browseList [data-kind]:not([data-kind="calls"],[data-kind="definitions"],[data-kind="results"]) .pieceText:not(.markdown) pre {
   font:15px/1.8 var(--ui-font)

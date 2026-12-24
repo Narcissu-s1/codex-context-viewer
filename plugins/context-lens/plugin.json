@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-context-viewer",
-  "version": "1.10.0",
+  "version": "1.11.1",
   "description": "在会话侧栏查看 Token 构成、耗时、逐步上下文和压缩变化，核对技能、应用、命令与团队文件活动，预览历史操作。",
   "extensions": {
     "com.openai": {

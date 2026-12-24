@@ -5,6 +5,8 @@ import { splitMessage } from './segments.mjs'
 import { createHash } from 'node:crypto'
 import { workspacePath } from './activity.mjs'
 import { skillHeaders } from './calls.mjs'
+import { parseCatalog, skillDetail, skillsFor } from './skills.mjs'
+export { skillsFor, resolveSkill } from './skills.mjs'
 
 export function messageKind(role, text) {
   if (role === 'assistant') return ['assistant', '助手消息']
@@ -33,12 +35,22 @@ function toolSummary(args, cwd) {
   }
 }
 
+function nativeSkillBody(value) {
+  if (typeof value === 'string') {
+    if (!value.trimStart().startsWith('{')) return false
+    try { value = JSON.parse(value) } catch { return false }
+  }
+  return typeof value?.contents === 'string' && value.contents.trim() &&
+    (!value.resource || /(?:^|[\\/])SKILL\.md$/i.test(value.resource))
+}
+
 // 一份历史只保存一次。快照用末尾序号定位，压缩后换用新的历史数组。
 export class Context {
   parts = {}
   pieces = []
   names = new Map()
   catalog = new Set()
+  catalogs = []
   model = ''
   encoding = 'o200k_base'
   media = 0
@@ -68,17 +80,19 @@ export class Context {
     return { ...snap, encoding, fallback }
   }
 
-  add(kind, label, text) {
+  add(kind, label, text, skill) {
     if (!text) return
     const n = tokens(text, this.encoding)
     if (!n) return
     this.parts[kind] = (this.parts[kind] || 0) + n
     const key = createHash('sha256').update(kind).update(text).digest('hex').slice(0, 24)
-    this.pieces.push({ kind, label: label.slice(0, 110), n, text, key, step: this.step })
+    const piece = { kind, label: label.slice(0, 110), n, text, key, step: this.step }
+    this.pieces.push(piece)
+    if (skill) piece.skill = skill
     if (kind === 'catalog') {
-      for (const m of text.matchAll(/^- ([\w.:-]+): .*?\(file: [^\n]*SKILL\.md\)/gmi)) {
-        this.catalog.add(m[1])
-      }
+      piece.catalog = parseCatalog(text)
+      this.catalogs = [...this.catalogs, this.pieces.length - 1]
+      for (const { name } of piece.catalog.entries) this.catalog.add(name)
     }
   }
 
@@ -127,7 +141,13 @@ export class Context {
       const {name:label = '工具', summary} = this.names.get(p.call_id) || {}
       const start = this.pieces.length
       const output = Array.isArray(p.output) ? p.output : [p.output]
+      const native = this.skillEvidence?.filter(e => e.native && e.callId === p.call_id && e.status === 'ok')
       for (const [part, c] of output.entries()) {
+        if (native?.length === 1 && nativeSkillBody(c?.text ?? c)) {
+          const raw = c?.text ?? c
+          this.add('skill', 'Skill · ' + native[0].name, typeof raw === 'string' ? raw : JSON.stringify(raw), native[0])
+          continue
+        }
         if (typeof c === 'string' || c?.text) {
           const text = c.text || c
           const headers = this.skillReads?.length
@@ -137,7 +157,9 @@ export class Context {
           else {
             this.add('results', label + ' · 返回', text.slice(0, headers[0].index))
             for (const [i, header] of headers.entries()) {
-              this.add('skill', 'Skill · ' + header[1], text.slice(header.index, headers[i + 1]?.index))
+              const reads = this.skillEvidence?.filter(e => e.name === header[1])
+              this.add('skill', 'Skill · ' + header[1], text.slice(header.index, headers[i + 1]?.index),
+                reads?.length === 1 ? reads[0] : undefined)
             }
           }
         }
@@ -176,7 +198,7 @@ export class Context {
         if (!parts[kind]) delete parts[kind]
       }
     }
-    return { parts, pieces:this.pieces, end, media, history:this.history, ...tokenizer(this.model) }
+    return { parts, pieces:this.pieces, catalogs:this.catalogs, end, media, history:this.history, ...tokenizer(this.model) }
   }
 }
 
@@ -278,5 +300,10 @@ export function readPiece(snap, index, offset) {
     try { text = JSON.stringify(JSON.parse(text), null, 2) } catch { /* 保留记录的原文 */ }
   }
   const chunk = text.slice(offset, offset + 24000)
-  return { text:chunk, more:offset + chunk.length < text.length, length:text.length }
+  const result = { text:chunk, more:offset + chunk.length < text.length, length:text.length }
+  if (!offset && piece.kind === 'catalog') {
+    result.skills = skillsFor({ ...snap, end:index + 1 }).filter(entry => entry.i === index)
+  }
+  if (!offset && piece.kind === 'skill') result.skill = skillDetail(snap, index)
+  return result
 }

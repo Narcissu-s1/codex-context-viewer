@@ -151,8 +151,9 @@
     const team = {scope:'current', chosen:null, search:'', network:null, cache:new Map(), errors:new Map()}
     let visible = false, active, lastVersion, disposed = false
     const versionOf = node => node.fileVersion || [node.time, node.steps, node.status].join(':')
+    const wanted = node => node.id !== id && (!team.chosen || team.chosen.has(node.id))
     const teamVersion = network => network && JSON.stringify([network.missing,
-      network.nodes.filter(node=>node.id !== id).map(node=>[node.id, versionOf(node)])])
+      network.nodes.filter(wanted).map(node=>[node.id, versionOf(node)])])
     const observer = new IntersectionObserver(([entry]) => {
       if (disposed) return
       visible = entry.isIntersecting
@@ -171,11 +172,27 @@
       observer.disconnect()
       visible = false
       stop()
-      window.stopTeamFiles = window.refreshTeamFiles = window.teamFilesVisible = undefined
+      window.stopTeamFiles = window.refreshTeamFiles = window.teamFilesVisible = window.focusTeamFiles = undefined
     }
-    window.refreshTeamFiles = (thread, network) => {
+    window.refreshTeamFiles = (thread, network, error) => {
       if (thread !== id) return
+      if (!network) {
+        if (team.scope === 'team') {
+          team.error = error
+          team.update()
+        }
+        return
+      }
+      const changed = team.error || team.network?.version !== network.version
+      team.error = ''
       team.network = network
+      if (changed && team.scope === 'team' && visible) team.update()
+      load()
+    }
+    team.select = chosen => {
+      stop()
+      team.chosen = chosen
+      team.update()
       load()
     }
     team.load = load
@@ -188,6 +205,7 @@
       if (!retry && lastVersion && teamVersion(team.network) === lastVersion) return
       const controller = active = new AbortController()
       const {signal} = controller
+      let snapshot
       team.loading = true
       team.update()
       try {
@@ -195,26 +213,27 @@
           const network = await window.queryTeamNetwork(id)
           if (signal.aborted) return
           team.network = network
+          team.update()
         }
         team.error = ''
         const nodes = team.network.nodes
-        const snapshot = teamVersion(team.network)
-        const next = new Map(), errors = new Map()
-        const queue = nodes.filter(node => node.id !== id)
+        snapshot = teamVersion(team.network)
+        // 未选中的节点保留缓存，恢复全选时只需补齐缺失或已变化的记录。
+        const members = new Set(nodes.map(node => node.id))
+        const next = new Map([...team.cache].filter(([key]) => members.has(key)))
+        const errors = new Map([...team.errors].filter(([key]) => members.has(key)))
+        const queue = nodes.filter(wanted)
         async function worker() {
           while (!signal.aborted && queue.length) {
             const node = queue.shift()
             const old = team.cache.get(node.id)
             const version = versionOf(node)
-            if (old?.version === version && !team.errors.has(node.id)) {
-              next.set(node.id, old)
-              continue
-            }
+            if (old?.version === version && !team.errors.has(node.id)) continue
             try {
-              const {files} = await window.queryLens({op:'files', id:node.id}, {signal})
-              next.set(node.id, {version, files:files.map(row => ({...row, threadId:node.id}))})
+              const {files, version:fileVersion} = await window.queryLens({op:'files', id:node.id}, {signal})
+              next.set(node.id, {version, files:files.map(row => ({...row, threadId:node.id, fileVersion}))})
+              errors.delete(node.id)
             } catch (error) {
-              if (old) next.set(node.id, old)
               errors.set(node.id, error.message)
             }
           }
@@ -231,6 +250,7 @@
           active = null
           team.loading = false
           team.update()
+          if (snapshot && snapshot !== teamVersion(team.network)) load()
         }
       }
     }
@@ -307,13 +327,14 @@
           agents.set(node.id, name + (node.id === data.id ? ' · 当前' : ''))
         }
         if (!agents.has(data.id)) agents.set(data.id,'当前会话')
-        const failed = team.errors.size + (team.network?.missing || 0)
+        const selected = [...agents.keys()].filter(id => !team.chosen || team.chosen.has(id))
+        const failed = selected.filter(id => team.errors.has(id)).length + (team.chosen ? 0 : team.network?.missing || 0)
         status.textContent = team.loading ? '正在同步…' : team.error ? '团队读取失败' :
-          failed ? `${failed} 个未更新` : `${team.chosen ? [...agents.keys()].filter(id=>team.chosen.has(id)).length : agents.size} / ${agents.size} 个 Agent`
+          failed ? `${failed} 个未更新` : `${selected.length} / ${agents.size} 个 Agent`
         status.title = team.error || ''
         if (!team.loading && (failed || team.error)) status.insertAdjacentHTML('beforeend','<button class="act-jump" data-retry>重试</button>')
         choices()
-        rows = files.concat([...team.cache.values()].flatMap(entry=>entry.files))
+        rows = selected.flatMap(id => id === data.id ? files : team.cache.get(id)?.files || [])
         rows.sort((a,b)=>(a.time || 0)-(b.time || 0))
       }
       paint(true)
@@ -324,7 +345,6 @@
       const grouped = team.scope === 'team'
       const matching = []
       for (const [key,row] of rows.entries()) {
-        if (grouped && team.chosen && !team.chosen.has(row.threadId)) continue
         if (row.threadId === data.id ? row.index > limit : cutoff !== Infinity && !(row.time > 0 && row.time <= cutoff)) continue
         const path = grouped ? row.absolutePath || row.path : row.path
         if (!path.toLowerCase().includes(needle)) continue
@@ -361,6 +381,15 @@
     }
     root.querySelector('.act-path input').oninput = e => {state.search = e.target.value; paint()}
     picker.querySelector('input').oninput = e => {team.search = e.target.value; choices()}
+    window.focusTeamFiles = (agentId = '') => {
+      team.scope = 'team'
+      state.filter = 'all'
+      team.search = picker.querySelector('input').value = ''
+      state.search = root.querySelector('.act-path input').value = ''
+      team.select(agentId ? new Set([agentId]) : null)
+      list.scrollTop = 0
+      root.scrollIntoView({block:'start'})
+    }
     root.onclick = e => {
       const button = e.target.closest('button')
       if (!button) return
@@ -377,14 +406,11 @@
         return team.load(true)
       }
       if (all || agent) {
-        if (all) team.chosen = all === 'yes' ? null : new Set()
-        else {
-          team.chosen ??= new Set(agents.keys())
-          if (team.chosen.has(agent)) team.chosen.delete(agent)
-          else team.chosen.add(agent)
-        }
-        update()
-        return
+        if (all) return team.select(all === 'yes' ? null : new Set())
+        const chosen = new Set(team.chosen || agents.keys())
+        if (chosen.has(agent)) chosen.delete(agent)
+        else chosen.add(agent)
+        return team.select(chosen)
       }
       if (filter) state.filter = filter
       else if (sort) state.sort = sort
@@ -602,7 +628,7 @@
     }
     const files = [], commands = []
     for (const r of data.requests) {
-      const meta = {index:r.index,turn:r.turn,seq:r.seq}
+      const meta = {index:r.index,turn:r.turn,seq:r.seq,fileVersion:data.version}
       const targets = new Map()
       for (const [fileIndex,f] of (r.files || []).entries()) {
         files.push({...f,...meta,threadId:data.id,fileIndex,time:f.time||Date.parse(r.time)})

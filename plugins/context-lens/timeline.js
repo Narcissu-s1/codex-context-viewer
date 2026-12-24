@@ -64,7 +64,8 @@ function renderTimeline(scroll = false) {
   for (const event of eventRows) {
     const key = granularity === 'turn' ? data.requests[event.index].turn : event.index
     const existing = flags.get(key)
-    if (!existing || event.kind === '压缩' || existing.kind === '注入') flags.set(key, event)
+    if (!existing || event.kind === '压缩' || existing.kind === '注入' ||
+        (event.kind === '计划' && existing.kind !== '压缩')) flags.set(key, event)
   }
   series = points.map((r, i) => {
     const prev = points[i-1] || data.requests[r.index-1]
@@ -385,9 +386,10 @@ function showTip(index) {
   const value = displayMode === 'delta' ? signedShort(positive+negative) : short(positive)
   const category = focusedCategory ? colors[focusedCategory][0] : '合计'
   const overlay = $('overlay')
-  const amount = overlay.value === 'off' ? '' : `<div>${overlay.selectedOptions[0].textContent} ${axisText(y)}${overlay.value==='speed'?' tok/s':''}</div>`
+  const duration = Number.isFinite(r.timing?.ms) ? `<div>步骤耗时 ${seconds(r.timing.ms)}</div>` : ''
+  const amount = ['off','ms'].includes(overlay.value) ? '' : `<div>${overlay.selectedOptions[0].textContent} ${axisText(y)}${overlay.value==='speed'?' tok/s':''}</div>`
   tip.innerHTML = `<b>第 ${r.turn} 轮 · 第 ${r.seq} 步（共 ${roundMap.get(r.turn).length} 步）</b>
-    <div>${category} ${focusedCategory?'≈':''}${value}</div>${amount}
+    <div>${category} ${focusedCategory?'≈':''}${value}</div>${duration}${amount}
     ${flag ? `<div class="tipEvent" style="color:${eventStyles[flag.kind][1]}">${esc(flag.name)}</div>` : ''}`
   tip.hidden = false
   const center = rect.left+(index+.5)*pitch-scroller.scrollLeft
