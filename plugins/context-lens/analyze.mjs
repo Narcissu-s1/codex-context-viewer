@@ -3,11 +3,14 @@ import { createReadStream, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { Context, attribute, messageKind, skillsFor, resolveSkill } from './context.mjs'
 import { splitMessage } from './segments.mjs'
-import { extractCalls } from './calls.mjs'
+import { blockText, extractCalls } from './calls.mjs'
 import { activityFor } from './activity.mjs'
 import { timingFor } from './stats.mjs'
+import { normalizeUsage } from './team-metrics.mjs'
 
-const shortTitle = text => text?.replace(/^[\s#]*Files mentioned by the user:[\s\S]*?## My request:\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 110)
+const blocks = value => Array.isArray(value) ? value : [value]
+const shortTitle = text => typeof text === 'string' ? text.replace(/^[\s#]*Files mentioned by the user:[\s\S]*?## My request:\s*/i, '')
+  .replace(/\s+/g, ' ').trim().slice(0, 110) : ''
 
 function isOutput(p) {
   return p.role === 'assistant' || p.type === 'reasoning' || p.type.endsWith('_call')
@@ -36,7 +39,7 @@ function planAccepted(p) {
   const failed = entry => entry?.error || entry?.failure || entry?.isError || entry?.is_error ||
     entry?.success === false || /failed|error|cancel|denied|aborted|pending|running/i.test(entry?.status)
   if (failed(p) || parts.some(failed)) return false
-  const text = parts.map(part => typeof part === 'string' ? part : part?.text || '').join('\n').trim()
+  const text = parts.map(blockText).filter(Boolean).join('\n').trim()
   return /^plan updated[.!]?$/i.test(text) || output?.success === true || p.success === true
 }
 
@@ -144,7 +147,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
       }
       if (summaries.length) pending.callSummaries = summaries
       const replies = events.filter(e => e.type === 'response_item' && e.payload.role === 'assistant')
-      pending.reply = shortTitle(replies.flatMap(e => e.payload.content || []).map(c => c.text).filter(Boolean).join(' '))
+      pending.reply = shortTitle(replies.flatMap(e => blocks(e.payload.content)).map(blockText).filter(Boolean).join(' '))
     }
     pending = null
     events = []
@@ -152,8 +155,9 @@ async function scan(files, id, filesOnly, signal, cursor) {
   }
 
   function record(p, time, source) {
-    const u = p.usage
-    if (!Number.isFinite(u?.input_tokens) || (p.response_id && seen.has(p.response_id))) return
+    const usage = normalizeUsage(p.usage)
+    if (!usage || (p.response_id && seen.has(p.response_id))) return
+    if (source === 'usage') hasRecords = true
     if (p.response_id) seen.add(p.response_id)
     if (!turn || (p.turn_id && turn.id !== p.turn_id)) begin(p.turn_id)
     const position = { index: requests.length, turn: turn.n, seq: ++turn.count, time }
@@ -164,7 +168,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
     }
     model = p.model || model || ''
     const snap = context.forModel(model, before || context.snapshot())
-    const { parts, raw } = attribute(snap, u.input_tokens)
+    const { parts, raw } = attribute(snap, usage.input)
     const last = snapshots.at(-1)
     const start = last?.history === snap.history ? last.end : 0
     if (last?.pieces !== snap.pieces) tracks.push([])
@@ -174,7 +178,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
     const injections = []
     for (let i = last?.pieces === snap.pieces ? start : 0; i < snap.end; i++) {
       const piece = snap.pieces[i]
-      const labeled = ['calls','results','skill','rules','memory','summary','agent','injected'].includes(piece.kind)
+      const labeled = piece.unparsed || ['calls','results','skill','rules','memory','summary','agent','injected'].includes(piece.kind)
       const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
       track.push(labeled ? [piece.kind, piece.n, label] : [piece.kind, piece.n])
       if (i < start) continue
@@ -186,8 +190,7 @@ async function scan(files, id, filesOnly, signal, cursor) {
     }
     pending = {
       ...position, model, raw, encoding:snap.encoding, fallback:snap.fallback,
-      input: u.input_tokens, cached: u.cached_input_tokens ?? null,
-      output: u.output_tokens ?? 0, reasoning: u.reasoning_output_tokens ?? null,
+      ...usage,
       limit: limit || null, parts, source, compressed, compact: false, calls: [],
       effort, track:tracks.length-1, end:snap.end, additions:[...additions].slice(-6), injections
     }
@@ -243,10 +246,14 @@ async function scan(files, id, filesOnly, signal, cursor) {
         for (const name of context.catalog) skillNames.add(name)
         context = Object.assign(new Context(), { cwd: context.cwd })
         context.step = requests.length
-        for (const [historyIndex, item] of (p.replacement_history || []).entries()) {
-          context.ingest(item, { ...source, historyIndex })
+        if (Array.isArray(p.replacement_history)) {
+          for (const [historyIndex, item] of p.replacement_history.entries()) {
+            context.ingest(item, { ...source, historyIndex })
+          }
+        } else if (p.replacement_history != null) {
+          context.unparsed('summary', '压缩历史', p.replacement_history)
         }
-        if (!p.replacement_history?.length) context.add('summary', '压缩摘要', p.message)
+        if (!Array.isArray(p.replacement_history) || !p.replacement_history.length) context.add('summary', '压缩摘要', p.message)
         compressed = true
         continue
       }
@@ -258,16 +265,17 @@ async function scan(files, id, filesOnly, signal, cursor) {
           continue
         }
         if (p.type === 'message' && p.role === 'user' && own && turn && !turn.title) {
-          for (const part of Array.isArray(p.content) ? p.content : [p.content]) {
-            if (part?.text && messageKind('user', part.text)[0] === 'user') {
-              turn.title = shortTitle(splitMessage('user', part.text)?.find(x => x.kind === 'user')?.text ?? part.text)
+          for (const part of blocks(p.content)) {
+            const content = blockText(part)
+            if (content && messageKind('user', content)[0] === 'user') {
+              turn.title = shortTitle(splitMessage('user', content)?.find(x => x.kind === 'user')?.text ?? content)
               break
             }
           }
         }
         // 旧版本没有把基础指令重写为 developer 消息。
         if (base && p.type === 'message') {
-          if (!(Array.isArray(p.content) ? p.content : [p.content]).some(c => c?.text === base) && !context.parts.system) context.add('system', '基础指令', base)
+          if (!blocks(p.content).some(c => blockText(c) === base) && !context.parts.system) context.add('system', '基础指令', base)
           base = null
         }
         context.step = before && !pending ? requests.length + 1 : requests.length
@@ -292,7 +300,6 @@ async function scan(files, id, filesOnly, signal, cursor) {
         model = p.model || model
         effort = p.effort || effort
       } else if (type === 'token_usage_record' && (!p.thread_id || p.thread_id === id)) {
-        hasRecords = true
         if (pending) finish()
         events.push(event)
         record(p, timestamp, 'usage')
@@ -305,16 +312,17 @@ async function scan(files, id, filesOnly, signal, cursor) {
         } else if (p.type === 'item_completed') {
           if (filesOnly && !['CommandExecution','FileChange','ImageView'].includes(p.item?.type)) continue
           if (turn && p.item?.type === 'UserMessage' && !turn.title) {
-            turn.title = shortTitle(p.item.content?.find(c => c.text)?.text) || ''
+            turn.title = shortTitle(blocks(p.item.content).map(blockText).find(Boolean))
           }
           events.push(event)
         } else if (p.type === 'token_count' && p.info) {
           events.push(event)
           const info = p.info
           limit = info.model_context_window || limit
-          const total = info.total_token_usage?.total_tokens
-          if (!hasRecords && before && info.last_token_usage && (total == null || total !== lastTotal)) {
-            record({ usage: info.last_token_usage }, timestamp, 'count')
+          const total = normalizeUsage(info.total_token_usage ?? info.totalTokenUsage)?.total
+          const usage = info.last_token_usage ?? info.lastTokenUsage
+          if (!hasRecords && before && usage && (total == null || total !== lastTotal)) {
+            record({ usage }, timestamp, 'count')
           }
           lastTotal = total
           // 执行证据通常在用量记录之后、token_count 之前到达。

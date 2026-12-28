@@ -91,7 +91,10 @@ function renderMarkdown(text) {
   return html.join('')
 }
 function skillMeta(entry) {
-  const source = [entry.source,entry.plugin || entry.provider,entry.evidence].filter(Boolean).map(esc).join(' · ')
+  const providers = new Set([entry.provider, ...(entry.bodies || []).map(b => b.provider),
+    ...(entry.hits || []).map(c => c.provider)].filter(p => p && p !== entry.plugin))
+  const source = [entry.source, entry.plugin && '插件 ' + entry.plugin,
+    providers.size && '提供方 ' + [...providers].join('、'), entry.evidence].filter(Boolean).map(esc).join(' · ')
   return `<div class="skillMeta">
     ${source ? `<small>${source}</small>` : ''}
     ${entry.description ? `<div>${esc(entry.description)}</div>` : ''}
@@ -114,12 +117,13 @@ function showSkills(box, entries, evidence, audit = false) {
   }
   const list = [...skills.values()]
   for (const entry of list) {
-    entry.ok = entry.hits.some(c => c.status === 'ok')
-    entry.search = [entry.name,entry.description,entry.path,entry.plugin,entry.source,...entry.hits.map(c=>c.path)]
+    entry.ok = !!entry.bodies?.length || entry.hits.some(c => c.status === 'ok')
+    entry.search = [entry.name,entry.description,entry.path,entry.plugin,entry.source,entry.provider,
+      ...(entry.bodies || []).map(b => b.provider), ...entry.hits.flatMap(c => [c.path,c.provider])]
       .filter(Boolean).join(' ').toLowerCase()
   }
   if (audit) list.sort((a,b) => Number(b.ok)-Number(a.ok) || Number(!!b.hits.length)-Number(!!a.hits.length))
-  box.innerHTML = `<div class="filters"><input type="search" placeholder="搜索技能、说明或路径" aria-label="搜索技能、说明或路径">
+  box.innerHTML = `<div class="filters"><input type="search" placeholder="搜索技能、提供方或路径" aria-label="搜索技能、说明、提供方或路径">
     ${audit ? `<select aria-label="按读取状态筛选"><option value="">全部</option><option value="ok">已读取或注入</option>
       <option value="attempt">仅有尝试</option><option value="none">仅在目录</option></select>` : ''}
     <small aria-live="polite"></small></div><div class="skillList"></div>`
@@ -133,7 +137,9 @@ function showSkills(box, entries, evidence, audit = false) {
     target.innerHTML = matches.map(s => {
       const last = s.hits.at(-1)
       const state = s.ok ? 'ok' : last?.status
-      const note = s.ok ? [...new Set(s.hits.filter(c => c.status === 'ok').map(c => c.action.includes('读取') ? '已读取' : '已注入'))].join(' · ')
+      const actions = [...s.hits.filter(c => c.status === 'ok').map(c => c.action),
+        ...(s.bodies || []).map(b => b.evidence)]
+      const note = s.ok ? [...new Set(actions.map(action => action.includes('读取') ? '已读取' : '已注入'))].join(' · ')
         : last ? statuses[state] : '仅在目录'
       return `<details class="skillEntry"><summary><b>${esc(s.name)}</b>
         ${audit || s.ok ? `<small class="${state || ''}">${note}</small>` : ''}
@@ -146,7 +152,22 @@ function showSkills(box, entries, evidence, audit = false) {
         const entry = matches[i]
         row.insertAdjacentHTML('beforeend', skillMeta(entry))
         if (entry.path) attachCopy(row.querySelector('.skillPath button'), () => entry.path)
-        if (!audit) return
+        if (!audit) {
+          for (const body of entry.bodies || []) {
+            const request = data.requests[body.step]
+            const where = request ? `第 ${request.turn} 轮 · 第 ${request.seq} 步` : '当前上下文'
+            const button = document.createElement('button')
+            button.className = 'skillHit'
+            button.innerHTML = `<span>${where}<small>${esc(body.evidence)} · 片段 #${body.i+1}</small></span>
+              <b>查看正文 ${icon('right')}</b>`
+            button.onclick = () => {
+              if (request) selectRequest(body.step)
+              revealCategory(body.step, 'skill', body.i)
+            }
+            row.append(button)
+          }
+          return
+        }
         for (const c of entry.hits.slice().reverse()) {
           row.insertAdjacentHTML('beforeend', `<button class="skillHit" data-jump="${c.index}">
             <span>${esc(c.action)} · <small class="${c.status}">${statuses[c.status]}</small>
@@ -312,6 +333,10 @@ async function loadPiece(el) {
       // 输入快照包含这一步之前的读取，当前步骤的工具返回要到下一步才进入上下文。
       const hits = allCalls.filter(c => c.kind === 'skill' && c.status === 'ok' &&
         (c.index < request || (c.index === request && c.action === '注入上下文')))
+      // 正在生成的回复可能先写入正文、后补用量记录。此时只能定位到当前快照。
+      for (const entry of result.skills) {
+        for (const body of entry.bodies || []) body.step = Math.min(body.step, request)
+      }
       showSkills(list, result.skills, hits)
     }
     if (result.skill) {
@@ -417,7 +442,7 @@ function pieceMarkup(x, system) {
     <summary title="#${x.i+1} · ${esc(x.label)} · ${esc(name)}">
       ${badge ? '<small class="pieceType">' + esc(badge) + '</small>' : ''}
       <span>${esc(name)}</span><small>${intro}</small>
-      <em>${x.removed ? '−' : x.added ? '+' : '≈'}${x.n ? short(x.n) : '媒体'}</em></summary>
+      <em>${x.unparsed ? '未估算' : (x.removed ? '−' : x.added ? '+' : '≈') + (x.n ? short(x.n) : '媒体')}</em></summary>
     <div class="bodyText"></div></details>`
 }
 function renderSystem(box, list) {
@@ -548,7 +573,7 @@ async function renderGroups(state, focus) {
     const badges = state.base < 0 ? '' : badge(itemChange, signed(itemChange)) + badge(change, signedShort(change))
     return `<details class="group" style="--ink:${colors[key][1]}" data-group="${key}" ${key === activeCategory ? 'open' : ''}>
       <summary class="${badges ? 'changed' : ''}"><b>${label(key)}</b><small>${all.length} 项</small>
-      <div class="badges">${badges}</div><span>${key === 'image' && !n ? '未估算' : '≈'+short(n)}</span><small>${state.info.raw && (key !== 'image' || n) ? Math.round(n / state.info.raw * 100) : 0}%</small></summary>
+      <div class="badges">${badges}</div><span>${key === 'image' && !n ? '未估算' : '≈'+short(n)}</span><small class="share">${state.info.raw && (key !== 'image' || n) ? Math.round(n / state.info.raw * 100) : 0}%</small></summary>
       </details>`
   }).join('')
   for (const box of browseList.querySelectorAll('[data-group]')) {

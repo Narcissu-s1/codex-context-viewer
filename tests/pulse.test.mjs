@@ -17,33 +17,52 @@ const start = (n,turn_id) => event(n,'task_started',{turn_id})
 const end = (n,turn_id) => event(n,'task_complete',{turn_id})
 const jsonl = rows => rows.map(r => JSON.stringify(r)).join('\n')+'\n'
 
-test('同格委派和压缩都渲染，切换刻度保留事件，活跃时长与自然时钟分开',async ()=>{
+test('同格事件可逐条固定，切换刻度保留关系，活跃时长与自然时钟分开',async ()=>{
   const intervals = [[ms(0),ms(10)],[ms(80),ms(90)]]
   const events = [{kind:'spawn',time:ms(9.9),child:'a'},{kind:'spawn',time:ms(9.9),child:'b'},
+    {kind:'report',time:ms(9.9),source:'a',target:'root',eventId:'return-a'},
     {kind:'compact',time:ms(9.9)}]
   const network = {version:'test',intervals,nodes:[
     {id:'root',intervals,events,points:[{time:ms(2),delta:40}]},
-    {id:'a',intervals:[],events:[],points:[{time:ms(8),delta:10000}]}
+    {id:'a',intervals:[],events:[],points:[{time:ms(8),delta:10000}]},
+    {id:'c',intervals:[],events:[],points:[{time:ms(8),delta:5000}]}
   ]}
   const window = {teamMath:{buildPulse},queryLens:async()=>network}
   const script = readFileSync(new URL('../plugins/context-lens/pulse.js',import.meta.url),'utf8')
-  runInNewContext(script,{window,ResizeObserver:class {observe(){} }})
-  const grid = {children:[]}, detail = {}
-  const box = {clientWidth:400,querySelector:sel=>sel==='.pulse-grid'?grid:detail}
+  runInNewContext(script,{window,document:{querySelector(){}},ResizeObserver:class {observe(){} }})
+  const grid = {children:[]}, detail = {contains:()=>false,focus(){}}
+  const box = {clientWidth:400,querySelector:sel=>sel==='.pulse-grid'?grid:detail,querySelectorAll:()=>[]}
   const panel = {isConnected:true,open:true,querySelector:()=>box}
   const setup = window.createPulse('root',{nodeName:String,duration:String,compact:String,exact:String,esc:String})
-  setup(panel,[],network.version,{})
+  let related
+  const link = {network:members=>{ related = [...members] }}
+  setup(panel,[{id:'root'},{id:'a'},{id:'c'}],network.version,{},link)
   await panel.ontoggle()
   const mixed = () => box.innerHTML.match(/<button data-bin="[^"]+"[^>]*委派 2 次，压缩 1 次[^>]*>[\s\S]*?<\/button>/)?.[0]
   assert.match(mixed(),/data-event="spawn"/)
+  assert.match(mixed(),/data-event="report"/)
   assert.match(mixed(),/data-event="compact"/)
   assert.match(box.innerHTML,/活跃时长/)
   const change = dataset => box.onclick({target:{closest:()=>({dataset})}})
+  change({eventId:'return-a'})
+  assert.deepEqual(related,['a','root'])
+  assert.match(detail.innerHTML,/data-event-id="return-a" aria-pressed="true"/)
+  assert.match(detail.innerHTML,/会话不可用/)
   change({scale:'shared'})
   assert.match(mixed(),/data-event="spawn"/)
   assert.match(mixed(),/data-event="compact"/)
   change({clock:'natural'})
   assert.match(box.innerHTML,/本地时间/)
+  assert.match(detail.innerHTML,/data-event-id="return-a" aria-pressed="true"/)
+  change({eventId:'return-a'})
+  assert.deepEqual(related,[])
+  change({layers:''})
+  assert.match(box.innerHTML,/pulse-stack/)
+  const color = id => box.innerHTML.match(new RegExp('data-layer="'+id+'"[^>]*background:(#[0-9a-f]{6})'))?.[1]
+  const first = color('a'), second = color('c')
+  assert.ok(first && second && first !== second)
+  change({member:'c'})
+  assert.deepEqual([color('a'),color('c')],[first,second])
   assert.equal(buildPulse(network,'root',{},10,true).duration,20000)
   assert.equal(buildPulse(network,'root',{},10,false).duration,90000)
 })
@@ -99,21 +118,35 @@ test('双轨按节点独立求相邻正差，压缩回落、模型切换、继�
   assert.deepEqual(natural.totals,[60,0])
   assert.equal(natural.buckets[2].events[0].child,'child')
   assert.deepEqual(buildPulse(pulse,'root',{model:'B',effort:'low'},12,true).totals,[30,0])
-  assert.deepEqual(a.events,[{time:ms(2),kind:'spawn',child:'child'},{time:ms(4),kind:'compact'}])
+  assert.deepEqual(a.events.map(e=>[e.time,e.kind,e.source,e.target]),[
+    [ms(2),'spawn','root','child'],[ms(4),'compact','root',null]
+  ])
   assert.equal(b.inherited,true)
   assert.deepEqual(b.events,[])
   assert.equal(JSON.stringify(pulse).includes('历史正文'),false)
+  for (const active of [true,false]) {
+    const stacked = buildPulse(pulse,'outside',{},10,active)
+    assert.deepEqual(stacked.totals,[0,250])
+    assert.deepEqual(stacked.members.map(m=>[m.id,m.delta]),[['root',190],['child',60]])
+    for (const bin of stacked.buckets) assert.equal(bin.lanes[1],bin.agents.reduce((total,row)=>total+row.delta,0))
+  }
 })
 
 test('无时间或输入时保留空值，旧累计值先差分，增量不把缺口当成零',async t=>{
   const {threads,add} = fixture(t)
   add('root',[start(0,'t'),count(1,100),count(2,240),count(2,240),end(3,'t'),
-    start(5,'u'),usage(null,'x',150),usage(6,'y',undefined),usage(7,'z',180)])
-  const {nodes:[node]} = await pulseFor(threads,'root')
+    start(5,'u'),usage(null,'x',150),usage(6,'y',undefined),usage(7,'z',180),
+    row(null,'compacted',{message:'第一次'}),row(null,'compacted',{message:'第二次'}),row(null,'compacted',{message:'第二次'})])
+  const pulse = await pulseFor(threads,'root')
+  const [node] = pulse.nodes
   assert.deepEqual(node.points.map(p=>[p.time,p.input,p.delta]),[
     [ms(1),100,100],[ms(2),140,40],[null,150,10],[ms(6),null,null],[ms(7),180,30]
   ])
   assert.deepEqual(node.intervals,[[ms(0),ms(3)],[ms(5),ms(7)]])
+  const chart = buildPulse(pulse,'different',{},10,false)
+  assert.deepEqual(chart.untimedEvents.map(e=>[e.kind,e.time]),[['compact',null],['compact',null]])
+  assert.deepEqual(chart.buckets[chart.indexOf(ms(6))].gaps,['root'])
+  assert.deepEqual(chart.members,[{id:'root',delta:170,timed:3,missing:1,untimed:1}])
 })
 
 test('团队版本响应子节点独立追加，明确的同次委派才共享批次，缺失节点保留标记',async t=>{
@@ -124,9 +157,9 @@ test('团队版本响应子节点独立追加，明确的同次委派才共享�
   const file = add('child',[usage(3,'a',10)],'root')
   const first = await pulseFor(threads,'root')
   assert.equal(first.missing,1)
-  assert.deepEqual(first.nodes[0].events,[
-    {time:ms(1),kind:'spawn',child:'child',batch:'batch'},
-    {time:ms(2),kind:'spawn',child:'absent',batch:'batch'}
+  assert.deepEqual(first.nodes[0].events.map(e=>[e.time,e.kind,e.source,e.target,e.batch]),[
+    [ms(1),'spawn','root','child','batch'],
+    [ms(2),'spawn','root','absent','batch']
   ])
   assert.deepEqual(await pulseFor(threads,'root',first.version),{unchanged:true})
   appendFileSync(file,jsonl([usage(4,'b',25)]))
@@ -138,4 +171,31 @@ test('团队版本响应子节点独立追加，明确的同次委派才共享�
   assert.equal(chart.active,false)
   assert.equal(chart.duration,3000)
   assert.deepEqual(chart.totals,[0,25])
+})
+
+test('只从接收方的等待结果提取回报，完成记录与回报方向独立，同一记录去重',async t=>{
+  const {threads,add} = fixture(t)
+  const item = (kind,id,agent) => event(2,'item_completed',{item:{type:'SubAgentActivity',kind,id,agent_thread_id:agent}})
+  const wait = event(2,'collab_agent_wait_end',{call_id:'wait',sender_thread_id:'root',
+    statuses:{child:{completed:'已核对结果'},other:{running:true}}})
+  const mirror = event(2,'item_completed',{item:{type:'CollabAgentToolCall',id:'wait',tool:'wait',
+    agents_states:{child:{status:'completed',message:'已核对结果'}}}})
+  const foreign = event(2,'collab_agent_wait_end',{call_id:'foreign',sender_thread_id:'stranger',statuses:{other:{completed:'错位'}}})
+  add('root',[start(0,'root-turn'),item('started','spawn-c','child'),item('started','spawn-o','other'),
+    item('completed','complete-o','other'),wait,wait,mirror,foreign,row(2,'compacted',{}),end(3,'root-turn')])
+  add('child',[start(1,'child-turn'),end(2,'child-turn')],'root')
+  add('other',[start(1,'other-turn'),end(2,'other-turn')],'root')
+  const pulse = await pulseFor(threads,'root')
+  const events = pulse.nodes[0].events
+  assert.deepEqual(events.filter(e=>e.kind==='report').map(e=>[e.source,e.target,e.recordId,e.summary]),
+    [['child','root','wait','已核对结果']])
+  assert.deepEqual(events.filter(e=>e.kind==='complete').map(e=>[e.source,e.target]),[['other',null]])
+  assert.equal(new Set(events.map(e=>e.eventId)).size,5)
+  for (const active of [true,false]) {
+    const chart = buildPulse(pulse,'root',{},10,active)
+    const bin = chart.buckets[chart.indexOf(ms(2))]
+    assert.deepEqual([bin.spawn,bin.report,bin.complete,bin.compacted],[2,1,1,1])
+    const filtered = buildPulse(pulse,'root',{agent:'child'},15,active)
+    assert.deepEqual(filtered.buckets[filtered.indexOf(ms(2))].events.map(e=>e.kind),['spawn','report'])
+  }
 })

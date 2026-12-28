@@ -12,6 +12,9 @@
 .stat-row{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:baseline;gap:6px;padding:1px 2px;line-height:18px;cursor:pointer;border-radius:4px}
 .stat-ring circle{cursor:pointer}
 .stat-row.stat-match,.part.context-match,.group>summary.context-match{background:color-mix(in srgb,var(--text) 8%,transparent)}
+.stat-direct .stat-row.stat-match{background:var(--tint);color:var(--accent)}
+.stat-direct .stat-ring circle.stat-match{stroke-width:12}
+.stat-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .part.context-match{font-weight:600}
 :is(#tokens,#timing)[data-highlight]:not([data-highlight=""]) :is(circle,i)[data-stat]:not(.stat-match),.ratio [data-part].context-muted{opacity:.33}
 .stat-row i{width:8px;height:8px;border-radius:2px}

@@ -90,6 +90,10 @@ test('同名技能依提供者、明确路径或唯一短名关联，后续目�
   assert.equal(detail.catalogIndex,0)
   assert.equal(detail.evidence,'注入上下文')
   assert.equal(detail.name,'alpha:read')
+  const initial = readPiece(ctx.snapshot(),0,0).skills
+  assert.deepEqual(initial[0].bodies.map(b => b.i),[1])
+  assert.equal(initial[1].bodies,undefined)
+  assert.equal(readPiece(ctx.snapshot(),2,0).skills[0].bodies,undefined)
 })
 
 test('原生技能响应按调用 ID 和成功证据归类，JSON、文本与附件原样保留', () => {
@@ -113,4 +117,7 @@ test('原生技能响应按调用 ID 和成功证据归类，JSON、文本与附
   assert.equal(detail.skill.path,evidence.path)
   assert.equal(detail.skill.evidence,'读取 SKILL.md')
   assert.equal(readPiece(ctx.snapshot(),4,0).text, JSON.stringify(body))
+  const [alpha,beta] = readPiece(ctx.snapshot(),0,0).skills
+  assert.equal(alpha.bodies,undefined)
+  assert.deepEqual(beta.bodies.map(b => [b.i,b.provider]),[[1,'beta'],[4,'beta']])
 })

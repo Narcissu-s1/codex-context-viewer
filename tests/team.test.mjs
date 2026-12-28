@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { networkFor } from '../plugins/context-lens/network.mjs'
+import { analyze } from '../plugins/context-lens/analyze.mjs'
+import { sumUsage } from '../plugins/context-lens/team-metrics.mjs'
 
 const date = seconds => new Date(Date.UTC(2026,11,21) + seconds*1000).toISOString()
 const event = (s,type,payload) => ({ timestamp:date(s), type, payload })
@@ -124,6 +126,28 @@ test('未知时间不伪造并行度，保留已知小计，模型切换时清�
   assert.equal(g.usage.total,27)
   assert.equal(g.usage.partial,true)
   assert.equal(g.nodes[0].groups[1].effort,'未知')
+})
+
+test('单步、会话与团队共用用量校验，未知字段不计入小计', async t=>{
+  const {add,read} = fixture(t)
+  const file = add('root',[meta('root'),start(0,'a'),
+    direct(1,'invalid-parts',usage(100,12,130,16)),
+    direct(2,'unknown-input',{input_tokens:-1,output_tokens:4,reasoning_output_tokens:1}),
+    direct(3,'unknown-output',{input_tokens:8,output_tokens:'5',cached_input_tokens:4}),
+    direct(4,'too-large',{input_tokens:Number.MAX_SAFE_INTEGER + 1,cached_input_tokens:0}),
+    direct(5,'zero',{inputTokens:0,outputTokens:0,inputTokensDetails:{cachedTokens:0},output_tokens_details:{reasoning_tokens:0}}),
+    end(6,'a')])
+  const {requests} = await analyze([file],'root')
+  assert.deepEqual(requests.map(r=>[r.input,r.cached,r.uncached,r.output,r.reasoning,r.total]),[
+    [100,null,null,12,null,112], [null,null,null,4,1,null], [8,4,4,null,null,null],
+    [null,0,null,null,null,null], [0,0,0,0,0,0]
+  ])
+  assert.deepEqual(requests[1].parts,{})
+  assert.equal(requests[2].timing.speed,null)
+  assert.deepEqual(sumUsage(requests),(await read()).usage)
+  assert.deepEqual(sumUsage(requests),{
+    input:108,cached:4,uncached:4,output:16,reasoning:1,total:112,steps:5,partial:true
+  })
 })
 
 test('继承的旧累计快照只用作基准，旧版生成事件还原委派树',async t=>{

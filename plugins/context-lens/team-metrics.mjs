@@ -4,10 +4,11 @@ export function sumUsage(rows) {
   for (const key of ['input','cached','uncached','output','reasoning','total']) {
     let value = null
     for (const row of rows) {
-      if (Number.isFinite(row[key])) value = (value ?? 0) + row[key]
+      if (Number.isSafeInteger(row[key]) && row[key] >= 0) value = (value ?? 0) + row[key]
       else sum.partial = true
     }
-    sum[key] = value
+    sum[key] = Number.isSafeInteger(value) ? value : null
+    if (value !== sum[key]) sum.partial = true
   }
   for (const row of rows) {
     sum.steps += row.steps
@@ -19,20 +20,24 @@ export function sumUsage(rows) {
 const number = value => Number.isSafeInteger(value) && value >= 0 ? value : null
 const fields = ['input','output','cached','reasoning','total']
 
-function normalize(u) {
+export function normalizeUsage(u) {
   if (!u) return
   const input = number(u.input_tokens ?? u.inputTokens)
   const output = number(u.output_tokens ?? u.outputTokens)
-  let cached = number(u.cached_input_tokens ?? u.cachedInputTokens ?? u.input_tokens_details?.cached_tokens)
-  let reasoning = number(u.reasoning_output_tokens ?? u.reasoningOutputTokens ?? u.output_tokens_details?.reasoning_tokens)
+  const inputDetails = u.input_tokens_details ?? u.inputTokensDetails
+  const outputDetails = u.output_tokens_details ?? u.outputTokensDetails
+  let cached = number(u.cached_input_tokens ?? u.cachedInputTokens ?? inputDetails?.cached_tokens ?? inputDetails?.cachedTokens)
+  let reasoning = number(u.reasoning_output_tokens ?? u.reasoningOutputTokens ??
+    outputDetails?.reasoning_tokens ?? outputDetails?.reasoningTokens)
   if (input != null && cached > input) cached = null
   if (output != null && reasoning > output) reasoning = null
   const reported = number(u.total_tokens ?? u.totalTokens)
-  const total = input != null && output != null ? input + output : reported
-  if (input == null && output == null && total == null) return
+  const total = input != null && output != null ? number(input + output)
+    : reported != null && reported >= (input ?? output ?? 0) ? reported : null
+  if ([input, output, cached, reasoning, total].every(n => n == null)) return
   const uncached = input != null && cached != null ? input - cached : null
   return { input, output, cached, reasoning, uncached, total, steps:1,
-    partial:reported != null && reported !== total }
+    partial:[input, output, cached, reasoning, total].some(n => n == null) || (reported != null && reported !== total) }
 }
 
 function delta(current, previous) {
@@ -40,7 +45,7 @@ function delta(current, previous) {
   const diff = key => current[key] == null || previous[key] == null ? null : current[key] - previous[key]
   // 计数器重置后，第一份快照是新起点，不能用负差抵扣旧窗口。
   if (['input','output','total'].some(key => diff(key) < 0)) return current
-  return normalize({ input_tokens:diff('input'), output_tokens:diff('output'), cached_input_tokens:diff('cached'),
+  return normalizeUsage({ input_tokens:diff('input'), output_tokens:diff('output'), cached_input_tokens:diff('cached'),
     reasoning_output_tokens:diff('reasoning'), total_tokens:diff('total') })
 }
 
@@ -60,7 +65,7 @@ export function usageLedger() {
 
   // 旧子线程可能沿用父线程累计值。继承段只提供差分基准，不生成请求。
   function inherit(info) {
-    const snapshot = normalize(info?.total_token_usage ?? info?.totalTokenUsage)
+    const snapshot = normalizeUsage(info?.total_token_usage ?? info?.totalTokenUsage)
     if (snapshot) counters = snapshot
   }
 
@@ -69,8 +74,8 @@ export function usageLedger() {
     const key = p.turn_id || turn
     const response = p.response_id || info.response_id
     const id = response || p.event_id
-    const cumulative = !direct && normalize(info.total_token_usage ?? info.totalTokenUsage)
-    let row = normalize(direct ? p.usage : info.last_token_usage ?? info.lastTokenUsage)
+    const cumulative = !direct && normalizeUsage(info.total_token_usage ?? info.totalTokenUsage)
+    let row = normalizeUsage(direct ? p.usage : info.last_token_usage ?? info.lastTokenUsage)
     if (!cumulative && !row) return
     // 先去重再推进差分基准，否则重播早期快照会使下一次差值虚高。
     const identity = (direct ? 'record:' : 'count:') + (id || JSON.stringify([key,timestamp,row,cumulative]))
@@ -83,7 +88,7 @@ export function usageLedger() {
       if (previous && cumulative.total != null && cumulative.total === previous.total) return
       row ||= delta(cumulative, previous)
     }
-    if (!row || (row.total === 0 && !row.input && !row.output)) return
+    if (!row) return
     configure(p)
     if (direct) directTurns.add(key)
     records.push({ ...row, direct, turn:key, response, timestamp, model:model || '未知', effort:effort || '未知' })

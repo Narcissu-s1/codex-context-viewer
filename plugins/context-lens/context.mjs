@@ -4,9 +4,12 @@ import { imageKey, imageUrl, readImage } from './media.mjs'
 import { splitMessage } from './segments.mjs'
 import { createHash } from 'node:crypto'
 import { workspacePath } from './activity.mjs'
-import { skillHeaders } from './calls.mjs'
-import { parseCatalog, skillDetail, skillsFor } from './skills.mjs'
+import { blockText, skillHeaders } from './calls.mjs'
+import { parseCatalog, skillDetail, catalogWithBodies } from './skills.mjs'
 export { skillsFor, resolveSkill } from './skills.mjs'
+
+const contentType = block => typeof block?.type === 'string' ? block.type : ''
+const mediaType = block => /(?:^|_)(?:image|audio)(?:_|$)/.test(contentType(block))
 
 export function messageKind(role, text) {
   if (role === 'assistant') return ['assistant', '助手消息']
@@ -81,6 +84,10 @@ export class Context {
   }
 
   add(kind, label, text, skill) {
+    if (typeof text !== 'string') {
+      if (text !== undefined) this.unparsed(kind, label, text)
+      return
+    }
     if (!text) return
     const n = tokens(text, this.encoding)
     if (!n) return
@@ -96,16 +103,23 @@ export class Context {
     }
   }
 
+  unparsed(kind, label, block) {
+    const type = contentType(block) || (block == null ? '空值' : Array.isArray(block) ? '数组' : typeof block)
+    const title = label + ' · 无法解析（' + type.slice(0, 90) + '）'
+    const key = createHash('sha256').update(kind).update(title).digest('hex').slice(0, 24)
+    this.pieces.push({ kind, label:title, key, step:this.step, n:0, unparsed:true })
+  }
+
   attachment(c, kind, source, part) {
     this.media++
     const image = imageUrl(c)
     const url = typeof image === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image) ? image : null
-    const key = imageKey(image || this.media)
+    const key = imageKey(typeof image === 'string' && image ? image : this.media)
     const block = c.type.includes('image') ? imageMetadata(c) : null
     if (block) kind = 'image'
     const { tokens:n, label } = block ? estimateFromMetadata(block, this.model) : { tokens:0, label:'媒体附件' }
     if (n) this.parts[kind] = (this.parts[kind] || 0) + n
-    const piece = { kind, key, step:this.step, label, n, image:block }
+    const piece = { kind, key, step:this.step, label, n, image:block, media:true }
     // 日志中的原图按需取回；直接传入内存消息时保留原有预览能力。
     if (url && source) piece.source = { ...source, part }
     else if (url) piece.url = url
@@ -113,6 +127,10 @@ export class Context {
   }
 
   ingest(p, source) {
+    if (typeof p?.type !== 'string') {
+      this.unparsed('summary', '压缩历史', p)
+      return
+    }
     if (p.type === 'additional_tools') {
       for (const group of p.tools || []) {
         const entries = group.type === 'namespace' && group.tools ? group.tools : [group]
@@ -124,8 +142,11 @@ export class Context {
     } else if (p.type === 'message' || p.type === 'agent_message') {
       const content = Array.isArray(p.content) ? p.content : [p.content]
       for (const [part, c] of content.entries()) {
-        const text = typeof c === 'string' ? c : c?.text
-        if (text) {
+        const text = blockText(c)
+        if (mediaType(c)) {
+          this.attachment(c, p.role === 'user' ? 'user' : 'assistant', source, part)
+        } else if (text !== undefined) {
+          if (!text) continue
           const segments = p.type === 'message' && splitMessage(p.role, text)
           if (segments) {
             for (const part of segments) this.add(part.kind, part.label, part.text)
@@ -133,8 +154,9 @@ export class Context {
           }
           const [kind, label] = p.type === 'agent_message' ? ['agent', '子代理消息'] : messageKind(p.role, text)
           this.add(kind, label, text)
-        } else if (c?.type?.includes('image') || c?.type?.includes('audio')) {
-          this.attachment(c, p.role === 'user' ? 'user' : 'assistant', source, part)
+        } else {
+          const [kind, label] = p.type === 'agent_message' ? ['agent', '子代理消息'] : messageKind(p.role, '')
+          this.unparsed(kind, label, c)
         }
       }
     } else if (p.type.endsWith('_call_output')) {
@@ -143,13 +165,14 @@ export class Context {
       const output = Array.isArray(p.output) ? p.output : [p.output]
       const native = this.skillEvidence?.filter(e => e.native && e.callId === p.call_id && e.status === 'ok')
       for (const [part, c] of output.entries()) {
-        if (native?.length === 1 && nativeSkillBody(c?.text ?? c)) {
-          const raw = c?.text ?? c
+        const text = blockText(c)
+        const raw = text ?? (c?.type == null && c?.text == null ? c : null)
+        if (native?.length === 1 && nativeSkillBody(raw)) {
           this.add('skill', 'Skill · ' + native[0].name, typeof raw === 'string' ? raw : JSON.stringify(raw), native[0])
           continue
         }
-        if (typeof c === 'string' || c?.text) {
-          const text = c.text || c
+        if (mediaType(c)) this.attachment(c, 'results', source, part)
+        else if (text !== undefined) {
           const headers = this.skillReads?.length
             ? skillHeaders(text).filter(match => this.skillReads.includes(match[1]))
             : []
@@ -163,8 +186,7 @@ export class Context {
             }
           }
         }
-        else if (c?.type?.includes('image') || c?.type?.includes('audio')) this.attachment(c, 'results', source, part)
-        else if (c) this.add('results', label + ' · 返回', JSON.stringify(c))
+        else this.unparsed('results', label + ' · 返回', c)
       }
       // 一次调用可能有多个文本块或附件，保留关联供事件定位。
       for (let i = start; i < this.pieces.length; i++) {
@@ -174,7 +196,8 @@ export class Context {
     } else if (p.type.endsWith('_call')) {
       let name = [p.namespace, p.name].filter(Boolean).join('.') || p.type
       if (p.name === 'exec') {
-        const nested = [...new Set(Array.from((p.input || '').matchAll(/\btools\.([\w$]+)\s*\(/g), m => m[1]))]
+        const input = typeof p.input === 'string' ? p.input : ''
+        const nested = [...new Set(Array.from(input.matchAll(/\btools\.([\w$]+)\s*\(/g), m => m[1]))]
         if (nested.length) name = nested.slice(0, 3).join(' + ')
       }
       const args = p.input || p.arguments || p.action || ''
@@ -183,7 +206,7 @@ export class Context {
       this.add('calls', name + ' · 参数', name + (typeof args === 'string' ? args : JSON.stringify(args)))
       if (summary) this.pieces.at(-1).summary = summary
     } else if (p.type === 'compaction') {
-      this.add('summary', '压缩摘要', p.summary_text || p.text || '')
+      this.add('summary', '压缩摘要', p.summary_text == null || p.summary_text === '' ? p.text : p.summary_text)
     }
   }
 
@@ -191,8 +214,8 @@ export class Context {
     const parts = { ...this.parts }
     let media = this.media
     for (let i = end; i < this.pieces.length; i++) {
-      const { kind, n, text } = this.pieces[i]
-      if (!text) media--
+      const { kind, n, media:attachment } = this.pieces[i]
+      if (attachment) media--
       if (n) {
         parts[kind] -= n
         if (!parts[kind]) delete parts[kind]
@@ -205,6 +228,7 @@ export class Context {
 // 输入总量直接读取 usage。可见文本超过总量时按比例收缩，否则差额单列。
 export function attribute(snapshot, input) {
   const raw = Object.values(snapshot.parts).reduce((a, b) => a + b, 0)
+  if (input == null) return { parts:{}, scale:1, raw }
   const scale = raw > input ? input / raw : 1
   const parts = {}
   let used = 0
@@ -231,14 +255,14 @@ export function explain(snap, prev, input) {
     if (piece.image && n) { images++; imageTokens += n }
     const label = piece.summary ? piece.label + ' · ' + piece.summary : piece.label
     const key = kind + ':' + label
-    const item = groups.get(key) || { kind, label, count: 0, total: 0, added: 0 }
+    const item = groups.get(key) || { kind, label, count: 0, total: 0, added: 0, unparsed:piece.unparsed }
     item.count++
     item.total += n
     if (i >= from) item.added += n
     groups.set(key, item)
   }
   // 按分类分配取整余数，保证明细合计与时间线一致。
-  const remaining = { ...parts }
+  const remaining = { ...(input == null ? snap.parts : parts) }
   const weights = { ...snap.parts }
   const items = []
   for (const group of groups.values()) {
@@ -256,8 +280,9 @@ export function explain(snap, prev, input) {
 }
 // 比较文本指纹和出现次数。压缩后被保留的同一条消息不会重新计作新增。
 export function browse(snap, previous) {
-  function entry({kind, label, n, step, text, key, summary}, i) {
+  function entry({kind, label, n, step, text, key, summary, unparsed}, i) {
     const item = { i, kind, label, n, step, key }
+    if (unparsed) item.unparsed = true
     // 列表只带短摘要，原文在展开后分段读取。
     if (text && ['assistant', 'user', 'calls', 'results'].includes(kind)) {
       const content = summary || text.slice(kind === 'calls' ? label.split(' · ')[0].length : 0, 240)
@@ -295,14 +320,14 @@ export function readPiece(snap, index, offset) {
   }
   if (piece.source) return readImage(piece.source, piece.key)
   if (piece.url) return { image: piece.url }
-  let text = piece.text || '日志没有提供可预览的媒体内容。'
+  let text = piece.text || (piece.unparsed ? '日志中的此内容块无法解析，未计入文本估值。' : '日志没有提供可预览的媒体内容。')
   if (piece.kind === 'definitions' && text.startsWith('{')) {
     try { text = JSON.stringify(JSON.parse(text), null, 2) } catch { /* 保留记录的原文 */ }
   }
   const chunk = text.slice(offset, offset + 24000)
   const result = { text:chunk, more:offset + chunk.length < text.length, length:text.length }
   if (!offset && piece.kind === 'catalog') {
-    result.skills = skillsFor({ ...snap, end:index + 1 }).filter(entry => entry.i === index)
+    result.skills = catalogWithBodies(snap, index)
   }
   if (!offset && piece.kind === 'skill') result.skill = skillDetail(snap, index)
   return result

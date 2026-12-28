@@ -57,14 +57,14 @@
       <h2><span data-icon="chart"></span>上下文时间线</h2>
       <div class="seg" id="view"><button data-v="dna">DNA 模式</button><button data-v="auto" class="on">自适应</button><button data-v="fit">总览</button></div>
       <select id="overlay" aria-label="折线指标">
-        <option value="ms">耗时</option><option value="speed">吞吐量</option><option value="output">输出</option>
+        <option value="ms">耗时</option><option value="speed">输出速度</option><option value="output">输出</option>
         <option value="cache">缓存命中</option><option value="toolMs">工具耗时</option><option value="off">无折线</option>
       </select>
     </div>
     <div class="options">
       <select id="turnPicker" aria-label="筛选轮次"></select>
       <div class="seg" id="granularity"><button data-v="step" class="on">步骤</button><button data-v="turn">轮次</button></div>
-      <div class="seg" id="displayMode"><button data-v="full" class="on">全量</button><button data-v="delta">增量</button></div>
+      <div class="seg" id="displayMode"><button data-v="full" class="on">全量</button><button data-v="delta" title="按类别显示输入 Token 的净变化">净变化</button></div>
     </div>
     <div id="plot">
       <div id="axis"></div>

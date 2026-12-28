@@ -82,6 +82,7 @@ main{padding:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:
 .latest,.totals{margin-top:8px}
 #timeline{grid-column:1;grid-row:3}
 #timeline .card-head,#browser .card-head{justify-content:flex-start;gap:7px;flex-wrap:wrap}
+#timeline .options{flex-wrap:wrap}
 #timeline #overlay,#expand{margin-left:auto}
 #overlay{width:96px}
 #plot{display:flex;gap:4px;min-width:0;padding-top:5px;border-top:1px solid var(--line)}
@@ -112,6 +113,14 @@ main{padding:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:
 .summaryRow span,.summaryRow b{padding:2px 7px;border-radius:4px;border:1px solid var(--line)}
 .summaryRow span{width:54px;flex:none;text-align:center;color:var(--muted)}
 .summaryRow b{font-weight:400}
+.stepEvents{margin:6px 0;border:1px solid var(--line);border-radius:6px}
+.stepEvents>summary{cursor:pointer}
+.stepEventList{max-height:260px;overflow:auto;padding:0 4px 4px}
+.stepEvent{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;text-align:left;align-items:baseline;padding:5px 6px}
+.stepEvent:nth-child(odd){background:var(--soft)}
+.stepEvent:hover,.stepEvent:focus-visible{background:var(--tint)}
+.stepEvent span{color:var(--ink);font-size:12px}
+.stepEvent strong{font-weight:400;overflow-wrap:anywhere}
 .toolsFoot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:10px;padding-top:5px;color:var(--muted);font-size:12px}
 .toolsFoot button.on,.toolsFoot button:hover{color:var(--accent)}
 #browser{grid-row:2/4;grid-column:2;display:flex;flex-direction:column;min-height:0}
@@ -251,7 +260,7 @@ footer{padding:5px 7px 12px}
 @media(max-width:400px){
   .brand{font-size:0;gap:0}
   #choose{padding-inline:3px;gap:3px}
-  #overlay{width:63px}
+  #overlay{width:78px}
   #browser .options{gap:4px}
   .seg button,#dna{padding-inline:4px}
   #turnPicker,#stepPicker{width:83px}
@@ -264,6 +273,8 @@ footer{padding:5px 7px 12px}
   .group>summary em{font-size:11px}
   #axis,#axisR{width:38px}
   .eventRow{gap:4px}
+  .stepEvent{grid-template-columns:auto minmax(0,1fr)}
+  .stepEvent small{grid-column:2}
   .call{grid-template-columns:42px 1fr auto;gap:4px}
 }
 

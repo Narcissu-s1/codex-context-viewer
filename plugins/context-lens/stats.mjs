@@ -1,16 +1,18 @@
 import { tokens } from './tokenizer.mjs'
+import { blockText } from './calls.mjs'
 
 const tools = new Set(['CommandExecution', 'McpToolCall', 'Extension', 'WebSearch', 'FileChange', 'ImageView', 'CollabAgentToolCall'])
 
 // 用量记录没有把工具参数与回复正文分开，同时出现时用可见回复估算差额。
 function callOutput(events, request) {
   if (!events.some(e => e.type === 'response_item' && e.payload.type.endsWith('_call'))) return 0
-  const available = request.output - (request.reasoning || 0)
+  if (request.output == null || request.reasoning == null) return null
+  const available = request.output - request.reasoning
   let messages = 0
   for (const { type, payload: p } of events) {
-    if (type !== 'response_item' || p.role !== 'assistant' || !Array.isArray(p.content)) continue
-    for (const block of p.content) {
-      if (typeof block.text === 'string') messages += tokens(block.text, request.encoding)
+    if (type !== 'response_item' || p.role !== 'assistant' || p.type !== 'message') continue
+    for (const block of Array.isArray(p.content) ? p.content : [p.content]) {
+      messages += tokens(blockText(block), request.encoding)
     }
   }
   return Math.max(0, available - messages)
@@ -36,7 +38,8 @@ function partition(start, end, intervals) {
 }
 
 export function timingFor(events, request, previous) {
-  const recorded = Date.parse(request.time)
+  const time = Date.parse(request.time)
+  const recorded = Number.isFinite(time) ? time : null
   let start = previous?.turn === request.turn ? previous.timing?.end : null
   let end = recorded
   let ready, firstBlock, lastBlock, callEnd
@@ -44,7 +47,7 @@ export function timingFor(events, request, previous) {
   for (const {type, payload: p, timestamp} of events) {
     const t = Date.parse(timestamp)
     if (!Number.isFinite(t)) continue
-    end = Math.max(end, t)
+    end = Math.max(end ?? t, t)
     if (type === 'response_item') {
       if (p.type.endsWith('_call')) {
         callEnd = t
@@ -86,6 +89,6 @@ export function timingFor(events, request, previous) {
     if (kind === 'tool') toolMs += duration
     else if (kind !== 'other') modelMs += duration
   }
-  const speed = modelMs > 0 ? Math.round(request.output * 10000 / modelMs) / 10 : null
+  const speed = modelMs > 0 && request.output != null ? Math.round(request.output * 10000 / modelMs) / 10 : null
   return { ms:end-start, toolMs, modelMs, speed, end, outputCalls, spans }
 }

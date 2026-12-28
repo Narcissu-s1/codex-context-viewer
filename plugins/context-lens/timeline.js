@@ -1,5 +1,6 @@
 let view = 'auto', granularity = 'step', displayMode = 'full', zoom = 1
-let series = [], pitch = 1, hover = -1, hoverTimer, paintFrame
+let series = [], pitch = 1, hover = -1, hoverPiece, hoverTimer, paintFrame
+let painted
 let focusedCategory = null, litCategory = null
 let previewIndex = null, pointer = null
 let followScroll = true
@@ -8,11 +9,14 @@ const canvas = $('chart')
 const scroller = $('scroller')
 const chartTop = 40, chartBottom = 152, chartHeight = 176
 const faded = new Map()
+const outputSpeedHint = '按模型侧耗时计算，含模型侧等待，扣除工具执行时间'
+const injectionTypes = {rules:'规则',skill:'Skill 注入',catalog:'技能目录',memory:'记忆',summary:'压缩摘要',system:'工作环境'}
 
 function overlayValue(r) {
   switch ($('overlay').value) {
     case 'output': return r.output
     case 'cache': return r.cached == null || !r.input ? null : 100*r.cached/r.input
+    case 'speed': return r.output == null || !Number.isFinite(r.timing?.speed) ? null : r.timing.speed
     case 'off': return null
     default: return r.timing?.[$('overlay').value]
   }
@@ -57,30 +61,127 @@ function requestPaint() {
 function findSelected() {
   return series.findIndex(s => granularity === 'turn' ? s.r.turn === current().turn : s.r.index === selected)
 }
+const orderedDelta = () => view === 'dna' && displayMode === 'delta' && granularity === 'step'
+const inputChange = (r, prev) => r.input == null || (prev && prev.input == null) ? null : r.input - (prev?.input ?? 0)
+
+function addedDna(r, prev) {
+  if (r.compressed) return {reason:'上下文已压缩'}
+  if (prev && prev.track !== r.track) return {reason:'上下文轨道已切换'}
+  if (r.input == null) return {reason:'实测输入未知'}
+  const track = data.tracks[r.track]
+  const start = prev ? prev.end : 0
+  if (!track || !Number.isInteger(start) || !Number.isInteger(r.end) ||
+      start < 0 || start > r.end || r.end > track.length) return {reason:'缺少可靠的片段边界'}
+  const pieces = []
+  for (let i = start; i < r.end; i++) {
+    const [kind, n, name] = track[i]
+    if (n > 0) pieces.push({key:groupKey(kind), n, name, index:i})
+  }
+  return {pieces, initial:!prev}
+}
+
+// 用同一组像素边界绘制和定位。短柱至少保留一半高度用于片段本身。
+function layoutDna(pieces, height, baseline) {
+  if (!pieces.length) return []
+  const total = pieces.reduce((sum, piece) => sum + piece.n, 0)
+  const gaps = pieces.length-1
+  const gap = gaps ? Math.min(.5, height/(2*gaps)) : 0
+  const scale = (height-gap*gaps)/total
+  let bottom = baseline
+  return pieces.map(piece => {
+    const top = bottom-piece.n*scale
+    const segment = {piece, top, bottom}
+    bottom = top-gap
+    return segment
+  })
+}
+
+function eventSummary(event) {
+  const r = data.requests[event.index]
+  const injection = event.kind === '注入' && r.injections.find(x => x.piece === event.piece)
+  return {...event, type:injectionTypes[injection?.kind] || event.kind, seq:r.seq}
+}
+
+function tipEvents(events, flag) {
+  const first = flag?.kind === '压缩' ? [flag] : []
+  const seen = new Set(first.map(event => event.type))
+  for (const event of events) {
+    if (first.length === 4) break
+    if (seen.has(event.type)) continue
+    seen.add(event.type)
+    first.push(event)
+  }
+  for (const event of events) {
+    if (first.length === 4) break
+    if (!first.includes(event)) first.push(event)
+  }
+  return first
+}
+
+function eventValue(event) {
+  if (event.n == null) return ''
+  return event.kind === '注入' ? ' ≈ ' + fmt(event.n) + ' Token' : ' · ' + signedShort(event.n) + ' Token'
+}
+
+function eventButtons(events) {
+  return `<div class="stepEventList">${events.map((event, i) => `<button class="stepEvent" data-timeline-event="${i}" style="--ink:${eventStyles[event.kind][1]}">
+    <span>${esc(event.type)}</span><strong>${esc(event.name || event.type)}</strong><small>第 ${event.seq} 步${eventValue(event)}</small></button>`).join('')}</div>`
+}
+
+function bindTimelineEvents(box, events, beforeJump) {
+  box.querySelectorAll('[data-timeline-event]').forEach((button, i) => {
+    button.onclick = () => {
+      beforeJump?.()
+      revealEvent(events[i])
+    }
+  })
+}
+
+function dnaText(dna, positive) {
+  if (dna.reason) return {label:'只显示净变化', value:dna.reason}
+  if (dna.initial) return {label:'初始输入估值', value:'≈ ' + short(positive)}
+  return {label:'新增片段估值', value:positive ? '≈ ' + short(positive) : '无新增'}
+}
+
+function timelineTotal(items, field) {
+  const known = items.filter(x => x[field] != null)
+  return known.length ? fmt(sum(known,field)) + (known.length < items.length ? '（已知小计）' : '') : '—'
+}
+
 function renderTimeline(scroll = false) {
   const steps = filterTurn ? roundMap.get(filterTurn) : data.requests
   const points = granularity === 'step' ? steps : [...roundMap.values()].map(a => a.at(-1))
-  const flags = new Map()
-  for (const event of eventRows) {
+  const eventsByPoint = new Map()
+  for (const row of eventRows) {
+    const event = eventSummary(row)
     const key = granularity === 'turn' ? data.requests[event.index].turn : event.index
-    const existing = flags.get(key)
+    if (!eventsByPoint.has(key)) eventsByPoint.set(key, {events:[], flag:null})
+    const point = eventsByPoint.get(key)
+    point.events.push(event)
+    const existing = point.flag
     if (!existing || event.kind === '压缩' || existing.kind === '注入' ||
-        (event.kind === '计划' && existing.kind !== '压缩')) flags.set(key, event)
+        (event.kind === '计划' && existing.kind !== '压缩')) point.flag = event
   }
   series = points.map((r, i) => {
     const prev = points[i-1] || data.requests[r.index-1]
-    const parts = grouped(r.parts)
-    if (displayMode === 'delta' && prev) {
+    const change = inputChange(r, prev)
+    const unknown = displayMode === 'delta' ? change == null : r.input == null
+    const parts = unknown ? {} : grouped(r.parts)
+    if (displayMode === 'delta' && prev && !unknown) {
       for (const [key,n] of Object.entries(grouped(prev.parts))) parts[key] = (parts[key] || 0) - n
     }
+    const dna = orderedDelta() ? addedDna(r, prev) : null
+    const pieces = dna?.pieces?.filter(piece => !focusedCategory || focusedCategory === piece.key)
     let positive = 0, negative = 0
-    for (const [key, n] of Object.entries(parts)) {
+    if (pieces) positive = pieces.reduce((sum, piece) => sum + piece.n, 0)
+    else for (const [key, n] of Object.entries(parts)) {
       if (focusedCategory && focusedCategory !== key) continue
       if (n > 0) positive += n
       else negative += n
     }
     const y = overlayValue(r)
-    return { r, parts, y, positive, negative, flag:flags.get(granularity==='turn' ? r.turn : r.index) }
+    const events = eventsByPoint.get(granularity==='turn' ? r.turn : r.index)
+    return {r, parts, y, positive, negative, unknown, dna, pieces, change, ...events}
   })
   const width = scroller.clientWidth
   if (!width || !series.length) return
@@ -140,6 +241,7 @@ function paintChart() {
   const line = theme.getPropertyValue('--line')
   const px = i => (i+.5)*pitch-offset
   const py = n => chartBottom - span*(n-min)/(max-min)
+  painted = {series, width, offset, pitch, segments:new Map(), flags:[]}
   const lineAt = y => {
     ctx.beginPath()
     ctx.moveTo(0,y+.5)
@@ -176,16 +278,22 @@ function paintChart() {
   let lastFlag = -20, left = start
   const interval = Math.max(5,Math.ceil(7/pitch)*5)
   for (let i=start; i<end; i++) {
-    const { r, parts, flag, positive, negative } = series[i]
+    const { r, parts, flag, positive, negative, pieces, unknown } = series[i]
     const cx = px(i)
     const alpha = alphas.get(r.turn)
-    const bar = (key, from, to) => {
-      if (from === to || (focusedCategory && key !== focusedCategory)) return
+    const fill = (key, top, height) => {
       ctx.globalAlpha = alpha * (litCategory && litCategory !== key && !focusedCategory ? .29 : 1)
       ctx.fillStyle = colors[key][1]
-      ctx.fillRect(cx-bw/2,py(to),bw,py(from)-py(to)+.16)
+      ctx.fillRect(cx-bw/2,top,bw,height)
     }
-    if (view === 'dna' && displayMode === 'full' && !focusedCategory) {
+    const bar = (key, from, to) => {
+      if (from !== to) fill(key,py(to),py(from)-py(to)+.16)
+    }
+    if (pieces) {
+      const segments = layoutDna(pieces, py(0)-py(positive), py(0))
+      painted.segments.set(i, segments)
+      for (const {piece, top, bottom} of segments) fill(piece.key, top, bottom-top)
+    } else if (!unknown && view === 'dna' && displayMode === 'full' && !focusedCategory && data.tracks[r.track]) {
       const track = data.tracks[r.track]
       let raw = 0, pos = 0
       for (let j=0; j<r.end; j++) raw += track[j][1]
@@ -224,6 +332,7 @@ function paintChart() {
       ctx.restore()
     }
     if (flag && (cx-lastFlag >= 16 || flag.kind === '压缩')) {
+      painted.flags.push({index:i, x:cx})
       const [symbol,color] = eventStyles[flag.kind]
       lastFlag = cx
       ctx.strokeStyle = color
@@ -305,26 +414,33 @@ function paintChart() {
 function renderBrief(index = selected) {
   const r = data.requests[index], previous = data.requests[index-1]
   const items = roundMap.get(r.turn)
-  const delta = previous ? r.input-previous.input : r.input
+  const delta = inputChange(r, previous)
   const title=data.turns[r.turn-1].title
   const summaries = r.callSummaries || []
   const otherCalls = r.calls.filter(c => !summaries.some(label => label.startsWith(c.name + ' · ')))
   const calls = [...new Set([...summaries, ...otherCalls.map(c => c.name === c.action ? c.name : c.name+' · '+c.action)])]
   const summary = (name,value,k,req=r.index) => `<button class="summaryRow" data-ref="${k}" data-n="${req}" title="${esc(value)}"><span>${name}</span><b>${esc(value||'—')}</b></button>`
   const tag = (key,value,hint='') => `<span title="${esc(hint)}">${key} <b>${value}</b></span>`
+  const speed = r.output == null ? null : r.timing?.speed
+  const knownInputs = items.map(x => x.input).filter(n => n != null)
+  const events = index === selected && previewIndex == null ? eventRows.filter(event => event.index === index).map(eventSummary) : []
+  const dna = orderedDelta() ? addedDna(r, previous) : null
+  const summarizeDna = dna ? dnaText(dna, dna.pieces?.reduce((total, piece) => total+piece.n, 0)) : ''
   $('brief').innerHTML=`<div class="split stepHead">
     <button id="prev" aria-label="上一步" ${r.index?'':'disabled'}>${icon('left')}</button>
     <b>第 ${r.turn} 轮 · 第 ${r.seq} 步（共 ${items.length} 步）</b>
     <button id="next" aria-label="下一步" ${r.index<data.requests.length-1?'':'disabled'}>${icon('right')}</button>
     <small>${stamp(r.time)}</small></div>
-    <div class="metrics">${tag('实际',short(r.input),fmt(r.input)+' 输入 Token')}${tag('输出',short(r.output),fmt(r.output)+' · 其中推理 '+fmt(r.reasoning))}${tag('缓存',pct(r.cached,r.input),r.cached==null?'缓存未知':'缓存 '+fmt(r.cached)+' · 未缓存 '+fmt(r.input-r.cached))}
-    ${tag('吞吐',r.timing.speed==null?'—':r.timing.speed+' tok/s')}${tag('耗时',seconds(r.timing.ms))}${tag('变化',signedShort(delta))}</div>
+    <div class="metrics">${tag('实际',short(r.input),r.input==null?'实测输入未知':fmt(r.input)+' 输入 Token')}${tag('输出',short(r.output),fmt(r.output)+' · 其中推理 '+fmt(r.reasoning))}${tag('缓存',pct(r.cached,r.input),r.cached==null?'缓存未知':'缓存 '+fmt(r.cached)+' · 未缓存 '+fmt(r.uncached ?? (r.input==null?null:r.input-r.cached)))}
+    ${tag('输出速度',Number.isFinite(speed)?speed+' tok/s':'—',outputSpeedHint)}${tag('耗时',seconds(r.timing?.ms))}${tag('净变化',signedShort(delta))}${summarizeDna ? tag(summarizeDna.label,summarizeDna.value) : ''}</div>
     ${summary('用户',title,'user')}
     ${summary('输入',r.additions.join('、') || '沿用前步',r.additions.some(x=>x.includes('返回'))?'results':'injected')}
     ${summary('回复',[r.reply,...calls].filter(Boolean).join(' · '),'assistant',r.index+1)}
-    ${ratioBar(grouped(r.parts),r.input)}${partsList(r)}
-    <button id="estimateDetail" class="totals" title="查看分词方式和差额来源">估算 ${short(r.raw)} · ${esc(r.encoding)}${r.fallback?'（近似）':''} · ${r.input>r.raw?'未归因 '+pct(r.input-r.raw,r.input):r.input<r.raw?'已缩放':'与实测一致'}</button>
-    <div class="muted totals">本轮累计输入 ${fmt(sum(items,'input'))} · 输出 ${fmt(sum(items,'output'))} · 峰值 ${short(Math.max(...items.map(x=>x.input)))}</div>`
+    ${events.length ? `<details id="stepEvents" class="stepEvents"${following?'':' open'}><summary>步骤事件（${events.length}）</summary>${eventButtons(events)}</details>` : ''}
+    ${r.input==null?'':ratioBar(grouped(r.parts),r.input)+partsList(r)}
+    <button id="estimateDetail" class="totals" title="查看分词方式和差额来源">估算 ${short(r.raw)} · ${esc(r.encoding)}${r.fallback?'（近似）':''} · ${r.input==null?'实测输入未知':r.input>r.raw?'未归因 '+pct(r.input-r.raw,r.input):r.input<r.raw?'已缩放':'与实测一致'}</button>
+    <div class="muted totals">本轮累计输入 ${timelineTotal(items,'input')} · 输出 ${timelineTotal(items,'output')} · 峰值 ${knownInputs.length?short(Math.max(...knownInputs)):'—'}</div>`
+  bindTimelineEvents($('brief'), events)
   $('estimateDetail').onclick=()=>showDetail(r)
   $('prev').onclick=()=>selectRequest(selected-1)
   $('next').onclick=()=>selectRequest(selected+1)
@@ -336,7 +452,7 @@ function renderBrief(index = selected) {
     const track = data.tracks[target.track]
     const first = data.requests[request-1]
     const start = category === 'user' || first?.track !== target.track ? 0 : first.end
-    for (let i=target.end-1; i>=start; i--) {
+    for (let i=Math.min(target.end,track?.length || 0)-1; i>=start; i--) {
       const key = groupKey(track[i][0])
       if (key === category || (category === 'injected' && key !== 'assistant')) {
         return revealCategory(request,key,i)
@@ -356,13 +472,11 @@ function changeView(id, fn) {
 }
 changeView('view',v=>{
   view=v;zoom=1
-  if (v==='dna') { displayMode='full';modeButtons('displayMode','full') }
-  renderTimeline(true)
+  renderTimelineMode()
 })
 changeView('displayMode',v=>{
   displayMode=v
-  if (v==='delta' && view==='dna') { view='auto';modeButtons('view','auto') }
-  renderTimeline(true)
+  renderTimelineMode()
 })
 changeView('granularity',v=>{
   granularity=v
@@ -370,27 +484,59 @@ changeView('granularity',v=>{
     filterTurn=0
     $('turnPicker').value=0
   }
-  renderTimeline(true)
+  renderTimelineMode()
 })
 $('overlay').onchange=()=>renderTimeline()
 
+function updateTimelineModeLabel() {
+  const button = $('displayMode').querySelector('[data-v="delta"]')
+  const ordered = view === 'dna' && granularity === 'step'
+  button.textContent = ordered ? '新增片段' : '净变化'
+  button.title = ordered ? '按进入顺序展示输入片段的估值' : '按类别显示输入 Token 的净变化'
+}
+function renderTimelineMode() {
+  updateTimelineModeLabel()
+  renderTimeline(true)
+  renderBrief()
+}
+
 function pointAt(e) {
   const rect = canvas.getBoundingClientRect()
-  const index = Math.floor((e.clientX-rect.left+scroller.scrollLeft)/pitch)
-  return series[index] && e.clientY>=rect.top && e.clientY<=rect.bottom-3 ? index : -1
+  const x = e.clientX-rect.left, y = e.clientY-rect.top
+  const index = Math.floor((x+scroller.scrollLeft)/pitch)
+  if (x < 0 || x >= scroller.clientWidth || y < 0 || y > chartHeight-3) return null
+  const currentPaint = painted?.series === series && painted.offset === scroller.scrollLeft &&
+    painted.width === scroller.clientWidth && painted.pitch === pitch
+  if (currentPaint && y <= 17) {
+    const flag = painted.flags.findLast(flag => Math.abs(flag.x-x) <= 5.5)
+    if (flag) return {index:flag.index, marker:true}
+  }
+  if (!series[index]) return null
+  const segment = currentPaint && Math.abs((index+.5)*pitch-scroller.scrollLeft-x) <= (pitch-1)/2
+    ? painted.segments.get(index)?.find(segment => y >= segment.top && y < segment.bottom) : null
+  return {index, piece:segment?.piece}
 }
-function showTip(index) {
-  const { r, flag, positive, negative, y } = series[index]
+function showTip(index, piece) {
+  const { r, flag, events = [], positive, negative, y, unknown, dna, change } = series[index]
   const tip = $('tooltip')
   const rect = canvas.getBoundingClientRect()
-  const value = displayMode === 'delta' ? signedShort(positive+negative) : short(positive)
-  const category = focusedCategory ? colors[focusedCategory][0] : '合计'
+  const category = focusedCategory ? colors[focusedCategory][0] : ''
+  const value = displayMode === 'delta' ? signedShort(unknown ? null : (category ? positive+negative : change)) : short(unknown ? null : positive)
+  const brief = dna ? dnaText(dna, positive) : null
+  const total = dna?.pieces ? '净变化 '+signedShort(change) : [displayMode === 'delta' ? '净变化' : '输入', category, value].filter(Boolean).join(' ')
   const overlay = $('overlay')
   const duration = Number.isFinite(r.timing?.ms) ? `<div>步骤耗时 ${seconds(r.timing.ms)}</div>` : ''
-  const amount = ['off','ms'].includes(overlay.value) ? '' : `<div>${overlay.selectedOptions[0].textContent} ${axisText(y)}${overlay.value==='speed'?' tok/s':''}</div>`
-  tip.innerHTML = `<b>第 ${r.turn} 轮 · 第 ${r.seq} 步（共 ${roundMap.get(r.turn).length} 步）</b>
-    <div>${category} ${focusedCategory?'≈':''}${value}</div>${duration}${amount}
-    ${flag ? `<div class="tipEvent" style="color:${eventStyles[flag.kind][1]}">${esc(flag.name)}</div>` : ''}`
+  const amount = ['off','ms'].includes(overlay.value) ? '' : `<div>${overlay.selectedOptions[0].textContent} ${axisText(y)}${overlay.value==='speed' && y!=null?' tok/s':''}</div>`
+  const steps = roundMap.get(r.turn).length
+  const heading = granularity === 'turn' ? `第 ${r.turn} 轮（共 ${steps} 步）` : `第 ${r.turn} 轮 · 第 ${r.seq} 步（共 ${steps} 步）`
+  const shown = tipEvents(events, flag)
+  tip.innerHTML = `<b>${heading}</b><div>${total}</div>
+    ${brief ? `<div>${brief.label} ${category} ${brief.value}</div>` : ''}
+    ${piece ? `<div class="tipEvent">${esc(piece.name || colors[piece.key][0])} ≈ ${fmt(piece.n)} Token</div>` : ''}
+    ${duration}${amount}${overlay.value === 'speed' ? `<div>${outputSpeedHint}</div>` : ''}
+    ${shown.map(event => `<div class="tipEvent" style="color:${eventStyles[event.kind][1]}">
+      ${granularity==='turn'?'第 '+event.seq+' 步 · ':''}${esc(event.type)}${event.name && event.name!==event.type?' · '+esc(event.name):''}${eventValue(event)}</div>`).join('')}
+    ${shown.length < events.length ? `<div>另有 ${events.length-shown.length} 项</div>` : ''}`
   tip.hidden = false
   const center = rect.left+(index+.5)*pitch-scroller.scrollLeft
   const left = Math.max(5,Math.min(innerWidth-tip.offsetWidth-5, center-tip.offsetWidth/2))
@@ -399,12 +545,15 @@ function showTip(index) {
   tip.style.top = top+'px'
 }
 function previewStep(e) {
-  const index = pointAt(e)
-  if (index < 0) return clearHover()
+  const hit = pointAt(e)
+  if (!hit) return clearHover()
+  const {index, piece} = hit
+  if (hover === index && hoverPiece === piece) return
+  hoverPiece = piece
+  showTip(index, piece)
   if (hover === index) return
   hover = index
   const r = series[index].r
-  showTip(index)
   requestPaint()
   clearTimeout(hoverTimer)
   // 扫过一连串柱子时只查询停留的那一步，避免慢返回覆盖新预览。
@@ -420,13 +569,15 @@ function clearHover(restore = true) {
   clearTimeout(hoverTimer)
   if (hover === -1 && previewIndex == null) return
   hover = -1
+  hoverPiece = undefined
   $('tooltip').hidden = true
-  if (restore && previewIndex != null && data?.requests.length) {
+  const wasPreviewing = previewIndex != null
+  previewIndex = null
+  if (restore && wasPreviewing && data?.requests.length) {
     renderBrief()
     renderBrowser()
     window.previewActivity?.(selected)
   }
-  previewIndex = null
   requestPaint()
 }
 function scrollChart(left) {
@@ -491,19 +642,27 @@ window.addEventListener('scroll', () => { if (hover >= 0) clearHover() }, {passi
 canvas.onclick = e => {
   const dragged = pointer?.moved
   pointer = null
-  const index = pointAt(e)
-  if (dragged || index < 0) return
-  const {r,flag} = series[index]
+  if (dragged) return
+  const hit = pointAt(e)
+  if (!hit) return
+  const {r,flag,events} = series[hit.index]
   const drill = granularity === 'turn'
   clearHover(false)
   if (drill) {
     granularity = 'step'
     modeButtons('granularity','step')
+    updateTimelineModeLabel()
     filterTurn = r.turn
   }
-  if (flag && e.offsetY <= 17) return revealEvent(flag)
-  selectRequest(r.index,drill)
-  if (!drill && e.pointerType !== 'touch') previewStep(e)
+  selectRequest(hit.marker ? flag.index : r.index,drill)
+  if (hit.marker && drill) {
+    modal(`第 ${r.turn} 轮 · 上下文事件`, eventButtons(events))
+    bindTimelineEvents($('modalBody'), events, () => dialog.close())
+  } else if (hit.marker) {
+    $('stepEvents').querySelector('summary').focus({preventScroll:true})
+  } else if (hit.piece) {
+    revealCategory(r.index, hit.piece.key, hit.piece.index)
+  }
 }
 canvas.onkeydown = e => {
   if (e.key === 'Escape') { clearHover(); followLive(); return }

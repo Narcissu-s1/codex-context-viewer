@@ -11,7 +11,7 @@
     tools: ['工具调用', '#00b9a6', '输入中的工具调用、返回以及输出中生成的调用参数'],
     thinking: ['模型思考', '#9051ff', '已记录的推理输出，属于输出用量的一部分'],
     reply: ['模型回复', '#ff2990', '历史助手消息，以及扣除已记录推理和工具参数后的输出'],
-    other: ['未归因', '#91a1bd', '实测输入与可见内容估值的正差额，以及无法拆分的压缩输出']
+    other: ['未归因', '#91a1bd', '实测输入与可见内容估值的正差额、无法拆分的输出及只有总量的记录']
   }
   const timeKinds = {
     wait: ['模型等待', '#2c80ff', '请求准备完毕至第一个可定位的模型内容块'],
@@ -56,7 +56,7 @@
       arcs += `<circle data-stat="${key}" cx="50" cy="50" r="44" pathLength="100" fill="none" stroke="${color}" stroke-width="10"
         stroke-dasharray="${width} ${100-width}" stroke-dashoffset="-${offset}" transform="rotate(-90 50 50)"><title>${hint}</title></circle>`
       offset += portion
-      rows += `<div class="stat-row" data-stat="${key}" title="${hint}"><i style="background:${color}"></i>
+      rows += `<div class="stat-row" tabindex="0" data-stat="${key}" title="${hint}"><i style="background:${color}"></i>
         <div><b>${title}</b><small>${subtitle}</small></div><strong>${percent(portion)}</strong></div>`
     }
     const main = timing ? duration(sum) : short(sum)
@@ -72,11 +72,12 @@
     const peer = document.getElementById(tokens ? 'timing' : 'tokens')
     const linked = key === 'thinking' || key === 'reply' ? key
       : tokens && key === 'tools' ? 'tool' : !tokens && key === 'tool' ? 'tools' : ''
-    setHighlight(box, key)
+    setHighlight(box, key, true)
     setHighlight(peer, linked && peer.querySelector(`[data-stat="${linked}"]`) ? linked : '')
   }
 
-  function setHighlight(box, key) {
+  function setHighlight(box, key, direct = false) {
+    box.classList.toggle('stat-direct', direct && !!key)
     if (box.dataset.highlight === key) return
     box.dataset.highlight = key
     for (const el of box.querySelectorAll('[data-stat]')) {
@@ -91,6 +92,10 @@
       highlightStat(box, e.target.closest('[data-stat]')?.dataset.stat || '')
     })
     box.addEventListener('pointerleave', () => highlightStat(box, ''))
+    box.addEventListener('focusin', e => {
+      if (e.target.matches('.stat-row:focus-visible')) highlightStat(box, e.target.dataset.stat)
+    })
+    box.addEventListener('focusout', () => highlightStat(box, ''))
   }
 
   // 提示固定在对应色块上方，不跟随图例内的鼠标微移。
@@ -181,11 +186,15 @@
         push(keys[kind] || 'other', share, r, label ? '累计输入 · ' + label : '累计输入')
       }
       push('other', r.parts.other, r, '未归因输入')
-      const thinking = Math.min(r.output, r.reasoning || 0)
-      const calls = Math.min(r.timing?.outputCalls || 0, r.output - thinking)
-      push('thinking', thinking, r, '本次生成')
-      push(r.compact ? 'other' : 'reply', r.output - thinking - calls, r, '本次生成')
-      push('tools', calls, r, '生成参数')
+      if (r.total != null) push('other', r.total - (r.input ?? 0) - (r.output ?? 0), r, '缺少输入或输出分项')
+      if (r.output != null) {
+        const calls = r.timing?.outputCalls
+        push('thinking', r.reasoning, r, '本次生成')
+        push('tools', calls, r, '生成参数')
+        const unknown = r.compact || r.reasoning == null || calls == null
+        const rest = r.output - (r.reasoning ?? 0) - (calls ?? 0)
+        push(unknown ? 'other' : 'reply', rest, r, unknown ? '未归因输出' : '本次生成')
+      }
       turnEnds.set(r.turn, end)
       previous = r
     }
@@ -201,24 +210,30 @@
       results:'tools', assistant:'reply', other:'other'
     }
     const inputs = {}
-    let sum = 0, cached = 0, measured = 0
+    let sum = 0, cached = 0, measured = 0, partial = false, known = false
     for (const r of requests) {
-      sum += r.input + r.output
+      if (r.total != null || r.input != null || r.output != null) known = true
+      if (r.total == null && (r.input == null || r.output == null)) partial = true
+      sum += r.total ?? ((r.input ?? 0) + (r.output ?? 0))
       for (const [kind,n] of Object.entries(r.parts)) {
         if (kind !== 'other') inputs[kind] = (inputs[kind] || 0) + n
       }
-      if (r.cached != null) {
+      if (r.input != null && r.cached != null) {
         cached += r.cached
         measured += r.input
       }
     }
     const hit = measured ? (cached / measured * 100).toFixed(2) + '%' : '—'
-    const head = heading('tokens','Token 统计','缓存命中 ' + hit,
+    const head = heading('tokens',partial ? 'Token 统计 · 已知小计' : 'Token 统计','缓存命中 ' + hit,
       '缓存输入 ' + number(cached) + ' / 有缓存记录的输入 ' + number(measured) + '。缓存已经包含在输入中。')
     const box = document.getElementById('tokens')
     box.innerHTML = head
+    if (!Number.isSafeInteger(sum)) {
+      box.insertAdjacentHTML('beforeend','<div class="empty">累计用量超出可精确表示的范围</div>')
+      return
+    }
     if (!sum) {
-      box.insertAdjacentHTML('beforeend','<div class="empty">暂无用量记录</div>')
+      box.insertAdjacentHTML('beforeend',`<div class="empty">${known ? '已知用量 0 Token' : '暂无可用的输入、输出或总量记录'}</div>`)
       return
     }
     const { sections, turnEnds } = tokenSections(requests, tracks, inputs, keys)
@@ -243,7 +258,7 @@
       const t = r.timing
       if (!t?.ms) continue
       covered++
-      if (t.modelMs > 0) {
+      if (t.modelMs > 0 && r.output != null) {
         model += t.modelMs
         output += r.output
       }
@@ -259,7 +274,7 @@
     }
     const speed = model ? (output * 1000 / model).toFixed(1) + ' tok/s' : '—'
     const hint = '已计时 ' + covered + ' / ' + requests.length + ' 次请求。输出量除以模型侧时长，包含等待，排除工具执行。'
-    box.innerHTML = heading('timing', '耗时统计', '平均吞吐 ' + speed, hint)
+    box.innerHTML = heading('timing', '耗时统计', '平均输出速度 ' + speed, hint)
     if (!active) {
       box.insertAdjacentHTML('beforeend','<div class="empty">日志没有完整的请求起止时间</div>')
       return

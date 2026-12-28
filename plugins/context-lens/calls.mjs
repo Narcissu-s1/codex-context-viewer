@@ -1,8 +1,12 @@
+const textTypes = new Set(['text', 'input_text', 'output_text', 'summary_text'])
+export function blockText(block) {
+  if (typeof block === 'string') return block
+  if (typeof block?.text === 'string' && (block.type == null || textTypes.has(block.type))) return block.text
+}
+
 // 仅从执行记录和结构化的技能注入中提取证据。消息正文、技能目录和工具定义不算调用。
 function outputText(output) {
-  if (typeof output === 'string') return output
-  if (Array.isArray(output)) return output.map(part => typeof part === 'string' ? part : part?.text ?? '').join('\n')
-  return typeof output?.text === 'string' ? output.text : ''
+  return (Array.isArray(output) ? output : [output]).map(blockText).filter(text => text !== undefined).join('\n')
 }
 
 function objectOf(value) {
@@ -210,7 +214,7 @@ export function extractCalls(events) {
         outputs.push({p,index})
       } else if (p.type === 'message' && (p.role === 'user' || p.role === 'developer')) {
         for (const part of Array.isArray(p.content) ? p.content : [p.content]) {
-          const text = typeof part === 'string' ? part : part?.text
+          const text = blockText(part)
           const skill = text?.trim().match(/^<skill>\s*<name>([^<\r\n]+)<\/name>\s*<path>([^<]*SKILL\.md)<\/path>[\s\S]*<\/skill>$/i)
           if (skill) add('skill', skill[1].trim(), '注入上下文', 'ok', '会话包含独立的技能指令块，未据此推断执行效果', {path:skill[2]})
         }

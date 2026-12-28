@@ -17,6 +17,7 @@ const counts = new Map()
 const specials = { disallowedSpecial: new Set() }
 
 export function tokens(text, encoding) {
+  if (typeof text !== 'string' || !text) return 0
   // 握手、目录查询和团队摘要不需要词表，第一次精确计数时才加载相应编码。
   const count = encoding === 'cl100k_base'
     ? (cl100k ??= require('./vendor/gpt-tokenizer/esm/encoding/cl100k_base.js').countTokens)

@@ -23,7 +23,7 @@
 
   let active, runningOnly = false
 
-  function paint(container, data, network, openSession) {
+  function paint(container, data, network, openSession, link) {
     const { nodes, missing } = network
     const current = nodes.find(n => n.id === data.id)
     if (!current) {
@@ -63,7 +63,7 @@
       const hint = [n.path || n.title, activity, n.model, parent && '上级 ' + parent.title].filter(Boolean).join(' · ')
       return `<div class="net-branch">
         <button type="button" class="net-node ${active?'net-current':''} ${n.status==='running'?'net-active':''}"
-          data-thread="${n.id}" title="${esc(hint)}" aria-label="${title}，${phases[n.status]}，${active?'当前会话':'切换会话'}">
+          data-thread="${esc(n.id)}" title="${esc(hint)}" aria-label="${title}，${phases[n.status]}，${active?'当前会话':'切换会话'}">
           <span class="net-name"><i class="net-state net-${n.status}"></i><b>${title}</b><small>${tag}</small></span>
           <span class="net-number">${fmt(n.input)} <span class="muted">/ ${fmt(n.limit)}</span></span>
           ${bar(n)}
@@ -78,11 +78,12 @@
         ? groups.map(c => `<span>${swatch(c.color)}${c.name} ≈${fmt(c.amount)} (${Math.round(c.amount / n.input * 100)}%)</span>`).join('')
         : `<span>输入 ${fmt(n.input)}</span><span>窗口 ${fmt(n.limit)}</span>`
       return `<div class="net-name"><i class="net-state net-${n.status}"></i><b>${esc(n.title)}</b><small>${phases[n.status]}</small>
-        ${n.id === data.id ? '' : `<button class="net-open" data-thread="${n.id}">打开会话</button>`}</div>
+        ${n.id === data.id ? '' : `<button class="net-open" data-thread="${esc(n.id)}">打开会话</button>`}</div>
         <div class="muted">${fmt(n.input)} / ${fmt(n.limit)} · ${pressure(n)} · ${n.steps} 步 · 累计 ${fmt(n.total)} · ${duration(n.ms)}</div>
         <div class="net-parts">${rows}</div>
         <b>配置</b><div class="muted">${esc(n.model || '未记录模型')}${n.effort?' (' + esc(n.effort) + ')':''}</div>
-        ${parent ? `<div class="muted">上级 ${esc(parent.title)} · 交互 ${n.messages} 次</div>` : ''}`
+        ${parent ? `<div class="muted">上级 ${esc(parent.title)} · 交互 ${n.messages} 次</div>` : ''}
+        <button class="net-open" data-net-locate="${esc(n.id)}">在团队时间线定位</button>`
     }
     const oldTree = container.querySelector('.net-tree')
     const hint = nodes.length === 1 && !missing ? '还没有子 Agent。委派任务后，这里会显示协作关系。'
@@ -107,7 +108,24 @@
       treeArea.scrollLeft = oldTree.scrollLeft
     }
     const info = container.querySelector('.net-info')
+    const cards = [...container.querySelectorAll('.net-node')]
+    let detailId = (selected.includes(current) ? current : selected[0])?.id
     let inspected, timer
+    function show(key) {
+      if (!key || !info || key === detailId) return
+      const node = byId.get(key)
+      if (!node) return
+      detailId = key
+      info.innerHTML = details(node)
+    }
+    link.network = (ids, preferred) => {
+      link.highlighted = ids
+      const related = new Set(ids)
+      for (const card of cards) card.classList.toggle('net-related',related.has(card.dataset.thread))
+      info?.classList.toggle('net-related',ids.length > 0)
+      if (!inspected) show(byId.has(preferred) ? preferred : ids.find(id=>byId.has(id)))
+    }
+    if (link.highlighted) link.network(link.highlighted)
     function preview(e) {
       const button = e.target.closest('.net-node')
       if (!button || !info || inspected === button) return
@@ -116,7 +134,8 @@
       inspected = button
       button.classList.add('net-preview')
       const node = byId.get(button.dataset.thread)
-      info.innerHTML = details(node)
+      show(node.id)
+      link.pulse?.(node.id)
       if (node.id === data.id) return
       timer = setTimeout(async () => {
         if (!button.isConnected) return
@@ -133,13 +152,24 @@
     }
     container.onmouseover = preview
     container.onfocusin = preview
+    function clear(e) {
+      if (!inspected || inspected.contains(e.relatedTarget) || info.contains(e.relatedTarget)) return
+      clearTimeout(timer)
+      inspected.classList.remove('net-preview')
+      inspected = null
+      link.pulse?.(null)
+    }
+    container.onmouseout = clear
+    container.onfocusout = clear
     container.onclick = event => {
       const button = event.target.closest('button')
       if (!button) return
       if (button.dataset.view) {
         runningOnly = button.dataset.view === 'running'
-        paint(container, data, network, openSession)
+        paint(container, data, network, openSession, link)
         window.showTeamRefreshError()
+      } else if (button.dataset.netLocate) {
+        link.pulse?.(button.dataset.netLocate,true)
       } else if (button.dataset.thread && button.dataset.thread !== data.id) {
         openSession(button.dataset.thread)
       }
@@ -194,8 +224,8 @@
       document.querySelectorAll('.net-refresh-error').forEach(el => el.remove())
       state.paintedAt = new Date().toLocaleTimeString('zh-CN',{hour12:false})
       if (network.version && state.painted === network.version && state.revision === data.version) return
-      paint(section, data, network, openSession)
-      window.renderTeam(data, network, openSession)
+      paint(section, data, network, openSession,state.link)
+      window.renderTeam(data, network, openSession,state.link)
       state.painted = network.version
       state.revision = data.version
     } catch (error) {
@@ -217,7 +247,7 @@
     active = null
     observer.disconnect()
     controller.abort()
-    section.onclick = section.onmouseover = section.onfocusin = null
+    section.onclick = section.onmouseover = section.onmouseout = section.onfocusin = section.onfocusout = null
     section.replaceChildren()
     window.renderTeam(null, null)
   }
@@ -237,7 +267,7 @@
     window.renderTeam(summary)
     section.innerHTML = '<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">正在读取关联会话…</div>'
     const state = active = {
-      id:data.id, data:summary, section, openSession, visible:new Set(), controller:new AbortController()
+      id:data.id, data:summary, section, openSession, link:{}, visible:new Set(), controller:new AbortController()
     }
     // 两张卡靠近视口时一起读取。进入无请求的团队页时，卡片位于首屏，会立即触发。
     state.observer = new IntersectionObserver(entries => {

@@ -103,3 +103,40 @@ test('内存消息仍可直接预览，外部地址不读取也不作为图片�
   assert.deepEqual(readPiece(snap,0,0),{image:small})
   assert.equal(readPiece(snap,1,0).image,undefined)
 })
+
+test('异常正文留在原位置，其他正文和媒体继续按日志解析', async t => {
+  const write = fixture(t,false)
+  const broken = {type:'input_text',text:{v:'example',toString:null}}
+  const file = write('bad-content', [
+    record('session_meta', {}),
+    record('event_msg',{type:'task_started',turn_id:'a'}),
+    record('response_item',message([{text:'正文 A'},broken,null,['异常数组'],{text:'正文 B'},attachment(small)])),
+    usage('gpt-5'),
+    record('response_item',{type:'function_call',call_id:'tool',name:'example'}),
+    record('response_item',{type:'function_call_output',call_id:'tool',output:[
+      '返回 A',{type:'text',text:broken.text},{type:'unrecognized',text:'不可作为正文'},'返回 B'
+    ]}),
+    record('response_item',{type:'message',role:'assistant',content:[null,{text:'回复 A'},{text:broken.text},{text:'回复 B'}]}),
+    usage('gpt-5'),
+    usage('gpt-5'),
+    record('compacted',{replacement_history:{invalid:true},message:['异常摘要']}),
+    usage('gpt-5')
+  ].join('\n'))
+  const {requests, snapshots} = await analyze([file],'root')
+  const [first,,withTool,compacted] = snapshots
+  assert.deepEqual(requests.map(r => r.input),[2000,2000,2000,2000])
+  assert.deepEqual(first.pieces.slice(0,first.end).map(p=>p.text),['正文 A',undefined,undefined,undefined,'正文 B',undefined])
+  assert.deepEqual(first.pieces.slice(1,4).map(p=>p.n),[0,0,0])
+  assert.deepEqual(browse(first).items.slice(1,4).map(p=>p.label),[
+    '用户输入 · 无法解析（input_text）','用户输入 · 无法解析（空值）','用户输入 · 无法解析（数组）'
+  ])
+  assert.match(readPiece(first,1,0).text,/无法解析/)
+  assert.deepEqual(await readPiece(first,5,0),{image:small})
+  assert.equal(first.media,1)
+  const tool = withTool.pieces.slice(0,withTool.end).filter(p=>p.callId==='tool')
+  assert.deepEqual(tool.map(p=>p.text),['返回 A',undefined,undefined,'返回 B'])
+  assert.deepEqual(tool.slice(1,3).map(p=>p.n),[0,0])
+  assert.equal(requests[1].reply,'回复 A 回复 B')
+  assert.equal(compacted.end,2)
+  assert.equal(requests[3].raw,0)
+})

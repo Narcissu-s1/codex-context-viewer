@@ -108,6 +108,23 @@ export function resolveSkill(entries, { name, provider, path }) {
   if (candidates.length === 1) return candidates[0]
 }
 
+// 只返回当前快照里能追溯到这一版目录的正文位置，正文仍按需读取。
+export function catalogWithBodies(snap, index) {
+  const entries = skillsFor({ ...snap, end:index + 1 }).filter(entry => entry.i === index)
+  if (!entries.length) return entries
+  for (let i = index + 1; i < snap.end; i++) {
+    const piece = snap.pieces[i]
+    if (piece.kind !== 'skill' || piece.skill?.status && piece.skill.status !== 'ok') continue
+    const detail = skillDetail(snap, i)
+    if (detail.catalogIndex !== index || !detail.evidence) continue
+    const entry = resolveSkill(entries, detail)
+    if (!entry) continue
+    entry.bodies ??= []
+    entry.bodies.push({ i, step:piece.step, evidence:detail.evidence, provider:detail.provider })
+  }
+  return entries
+}
+
 export function skillDetail(snap, i) {
   const piece = snap.pieces[i]
   const block = piece.text.trim().match(/^<skill>\s*<name>([^<\r\n]+)<\/name>\s*<path>([^<]*SKILL\.md)<\/path>[\s\S]*<\/skill>$/i)

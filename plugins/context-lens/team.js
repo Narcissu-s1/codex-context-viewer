@@ -103,7 +103,7 @@
 
   const defaults = {agent:'',model:'',effort:''}
   let thread, filters, duplicateJob, dimension, pulse
-  window.renderTeam = (data,network,openSession) => {
+  window.renderTeam = (data,network,openSession,link) => {
     const root = document.getElementById('team')
     if (!root) return
     if (!network?.nodes?.length) {
@@ -197,7 +197,7 @@
       root.querySelectorAll('.team-scroll').forEach((el,i)=>el.scrollTop = scroll[i] || 0)
       const panel = root.querySelector('[data-team-panel=duplicates]')
       panel.ontoggle = () => loadDuplicates(panel)
-      pulse(root.querySelector('[data-team-panel=pulse]'), nodes, version, {...filters})
+      pulse(root.querySelector('[data-team-panel=pulse]'), nodes, version, {...filters},link)
       window.showTeamRefreshError?.()
     }
     root.onchange = event => {
@@ -211,7 +211,7 @@
       const button = event.target.closest('button')
       if (!button) return
       const attrs = button.dataset
-      if (attrs.teamOpen) return openSession(attrs.teamOpen)
+      if (attrs.teamOpen && !button.disabled) return openSession(attrs.teamOpen)
       if (attrs.teamRetry != null) return loadDuplicates(button.closest('details'))
       if (attrs.teamReset != null) {
         filters = {...defaults}

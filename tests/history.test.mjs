@@ -134,4 +134,7 @@ test('读取结果在下一步进入输入，并发工具返回同名文件头�
   const detail = await getData({op:'piece',id,request:1,version,piece})
   assert.equal(detail.text,JSON.stringify(body))
   assert.equal(detail.skill.name,'docs:edit')
+  const directory = async request => (await getData({op:'piece',id,request,version,piece:0})).skills[0]
+  assert.equal((await directory(0)).bodies,undefined)
+  assert.deepEqual((await directory(1)).bodies.map(b => [b.step,b.i]),[[1,piece]])
 })

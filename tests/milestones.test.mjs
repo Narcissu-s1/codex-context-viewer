@@ -64,16 +64,23 @@ test('迟到的计划成功返回归回原请求，追加续读与全量一致�
   assert.match(result.requests[1].milestones[0],/已完成 1\/2/)
 })
 
-test('步骤耗时与叠加指标独立，关闭折线仍显示，缺少计时时隐藏', () => {
-  const code = readFileSync(new URL('../plugins/context-lens/timeline.js',import.meta.url),'utf8')
-  const tooltip = {style:{}}, overlay = {selectedOptions:[{textContent:'缓存命中'}]}
-  const nodes = {tooltip,overlay,chart:{getBoundingClientRect:()=>({left:0,top:100})},scroller:{scrollLeft:0}}
+const timeline = readFileSync(new URL('../plugins/context-lens/timeline.js',import.meta.url),'utf8')
+function timelineEnv(nodes, bindings = {}) {
   const env = {
     $:id => nodes[id] ||= {}, window:{addEventListener(){}}, matchMedia:()=>({addEventListener(){}}),
     ResizeObserver:class { observe(){} }, roundMap:new Map([[1,[{}]]]), innerWidth:360,innerHeight:720,
-    seconds:ms => ms + 'ms', short:String, ms:123
+    seconds:ms => ms + 'ms', short:n => n == null ? '—' : String(n), fmt:String,
+    signedShort:n => n == null ? '—' : (n > 0 ? '+' : '') + n, esc:s => String(s).replaceAll('<','&lt;'),
+    ...bindings
   }
-  runInNewContext(code,env)
+  runInNewContext(timeline,env)
+  return env
+}
+
+test('步骤耗时与叠加指标独立，关闭折线仍显示，缺少计时时隐藏', () => {
+  const tooltip = {style:{}}, overlay = {selectedOptions:[{textContent:'缓存命中'}]}
+  const nodes = {tooltip,overlay,chart:{getBoundingClientRect:()=>({left:0,top:100})},scroller:{scrollLeft:0}}
+  const env = timelineEnv(nodes)
   for (overlay.value of ['ms','cache','off']) {
     for (env.ms of [123,null]) {
       runInNewContext('series = [{r:{turn:1,seq:1,timing:{ms}},positive:10,y:45}]; showTip(0)',env)
@@ -81,4 +88,69 @@ test('步骤耗时与叠加指标独立，关闭折线仍显示，缺少计时�
       assert.equal(tooltip.innerHTML.includes('缓存命中 45%'),overlay.value === 'cache')
     }
   }
+})
+
+test('DNA 保留工具返回与指令的加入顺序，压缩和换轨改用净变化', async t => {
+  const rule = response({type:'message',role:'user',content:[{text:'# AGENTS.md instructions\n按约定执行'}]})
+  const file = fixture(t,usage('initial')+done+returned('a','返回 A')+rule+returned('b','返回 B')+
+    usage('ordered')+done+usage('empty')+done+line('compacted',{message:'摘要'})+usage('compact')+done)
+  const data = await analyze([file],id)
+  const env = timelineEnv({}, {data, groupKey:key => key === 'rules' ? 'injected' : key})
+  const check = code => JSON.parse(runInNewContext(`JSON.stringify(${code})`,env))
+  assert.equal(check('addedDna(data.requests[0]).initial'),true)
+  assert.deepEqual(check('addedDna(data.requests[1],data.requests[0]).pieces.map(x => x.key)'), ['results','injected','results'])
+  assert.deepEqual(check('addedDna(data.requests[2],data.requests[1]).pieces'),[])
+  assert.equal(check('addedDna(data.requests[3],data.requests[2]).reason'),'上下文已压缩')
+  assert.equal(check('addedDna({...data.requests[3],compressed:false},data.requests[2]).reason'),'上下文轨道已切换')
+  assert.equal(check('addedDna({...data.requests[1],end:-1},data.requests[0]).reason'),'缺少可靠的片段边界')
+  assert.equal(check('inputChange(data.requests[1],{input:null})'),null)
+})
+
+test('DNA 短柱保留片段面积，缩放滚动后定位同一像素区间', () => {
+  const nodes = {chart:{getBoundingClientRect:()=>({left:30,top:100})},scroller:{scrollLeft:0,clientWidth:100}}
+  const env = timelineEnv(nodes)
+  const check = code => JSON.parse(runInNewContext(`JSON.stringify(${code})`,env))
+  runInNewContext(`
+    series = [{},{}]
+    const segments = layoutDna([{index:1,n:1},{index:2,n:1},{index:3,n:1}], 1, 152)
+  `,env)
+  assert.ok(check('segments.every(({top,bottom}) => bottom > top)'))
+  assert.ok(check('segments.reduce((height,{top,bottom}) => height+bottom-top,0) >= 0.499'))
+  for (const [zoomedPitch, offset] of [[16,0],[32,20]]) {
+    nodes.scroller.scrollLeft = offset
+    env.zoomedPitch = zoomedPitch
+    runInNewContext(`
+      pitch = zoomedPitch
+      painted = {series, pitch, width:100, offset:scroller.scrollLeft, segments:new Map([[1,segments]]),flags:[]}
+    `,env)
+    assert.equal(check(`pointAt({clientX:30+1.5*pitch-scroller.scrollLeft,clientY:100+(segments[1].top+segments[1].bottom)/2}).piece.index`),2)
+    assert.equal(check(`pointAt({clientX:30+1.5*pitch-scroller.scrollLeft,clientY:100+(segments[0].top+segments[1].bottom)/2}).piece ?? null`),null)
+  }
+})
+
+test('多事件悬停保留压缩、不同注入类型与剩余数量，完整列表保留原步号和重复项', () => {
+  const tooltip = {style:{}}, overlay = {value:'off'}
+  const nodes = {tooltip,overlay,chart:{getBoundingClientRect:()=>({left:0,top:100})},scroller:{scrollLeft:0}}
+  const injections = ['rules','rules','skill','memory']
+  const rows = [...injections.map((kind,piece) => ({kind:'注入',name:'<注入'+piece,n:3,piece,index:0})),
+    {kind:'计划',name:'已完成 1/2',index:1}, {kind:'压缩',name:'上下文压缩',index:1,n:-8}]
+  const requests = [{seq:3,injections:injections.map((kind,piece) => ({kind,piece}))},{seq:4,injections:[]}]
+  const eventStyles = {'注入':['+','purple'],'计划':['≡','green'],'压缩':['↘','red']}
+  const env = timelineEnv(nodes,{rows,data:{requests},eventStyles})
+  const full = runInNewContext(`
+    granularity = 'turn'
+    const events = rows.map(eventSummary)
+    series = [{r:{turn:1,seq:4},events,flag:events.at(-1),positive:10}]
+    showTip(0)
+    eventButtons(events)
+  `,env)
+  assert.match(tooltip.innerHTML,/第 4 步 · 压缩/)
+  assert.match(tooltip.innerHTML,/规则/)
+  assert.match(tooltip.innerHTML,/Skill 注入/)
+  assert.match(tooltip.innerHTML,/记忆/)
+  assert.match(tooltip.innerHTML,/另有 2 项/)
+  assert.doesNotMatch(tooltip.innerHTML,/<注入[0-9]/)
+  assert.equal((full.match(/data-timeline-event=/g) || []).length, 6)
+  assert.equal((full.match(/第 3 步/g) || []).length, 4)
+  assert.match(full,/第 4 步/)
 })

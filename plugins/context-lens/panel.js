@@ -65,7 +65,7 @@ function partsList(r) {
   const parts = grouped(r.parts)
   return `<div class="parts">${Object.keys(colors).filter(k=>parts[k]).map(k=>
     `<button class="part" data-category="${k}" data-req="${r.index}" aria-label="查看${colors[k][0]} · 约 ${fmt(parts[k])} Token">
-    ${label(k)}<span>≈${short(parts[k])}</span><small>${Math.round(parts[k]*100/r.input)}%</small></button>`).join('')}</div>`
+    ${label(k)}<span>≈${short(parts[k])}</span><small>${r.input > 0 ? Math.round(parts[k]*100/r.input)+'%' : '—'}</small></button>`).join('')}</div>`
 }
 function renderCapacity() {
   const r = data.requests.at(-1)
@@ -74,7 +74,7 @@ function renderCapacity() {
     <div><strong>${pct(r.input,r.limit)}</strong> 窗口已用</div></div>
     ${ratioBar(grouped(r.parts),r.limit || r.input,'windowBar')}
     ${partsList(r)}
-    <div class="split muted latest">最近实测 · 第 ${r.turn} 轮 #${r.seq}<span>剩余 ${r.limit?fmt(Math.max(0,r.limit-r.input)):'—'} tokens</span></div>`
+    <div class="split muted latest">最近请求 · 第 ${r.turn} 轮 #${r.seq}<span>剩余 ${r.limit && r.input != null ? fmt(Math.max(0,r.limit-r.input)) : '—'} tokens</span></div>`
 }
 function selectRequest(index, scroll = true) {
   if (!data?.requests[index]) return
@@ -191,10 +191,10 @@ function buildEvents() {
     if (!r.compressed) {
       for (const x of r.injections) add('注入',x.name,x.n,groupKey(x.kind),x.piece)
     }
-    if (r.compact) add('压缩','上下文压缩',next ? next.input-r.input : null)
+    if (r.compact) add('压缩','上下文压缩',next?.input != null && r.input != null ? next.input-r.input : null)
     for (const name of r.milestones || []) add('计划',name)
     if (prev && r.model !== prev.model) add('模型',prev.model + ' → ' + r.model)
-    if (prev && !r.compressed && prev.input > r.input) add('回落','输入减少 · 原因未记录',r.input-prev.input)
+    if (prev?.input != null && r.input != null && !r.compressed && prev.input > r.input) add('回落','输入减少 · 原因未记录',r.input-prev.input)
     for (const c of r.calls) {
       if (c.kind === 'agent') add('协作', c.action+' · '+c.name)
       if (/request_user_input/.test(c.action)) add('提问','向用户提问')
@@ -285,7 +285,8 @@ function renderSession(change) {
   $('stepPicker').innerHTML = option(data.requests.length, '当前') + data.requests.map(r => option(r.index, `T${r.turn} · S${r.seq}`)).join('')
   $('skillCount').textContent = ' · '+new Set(allCalls.filter(c=>c.kind==='skill' && c.status==='ok').map(skillName)).size+' Skill'
   const reqs = data.requests
-  $('footer').textContent = `${turns.length} 轮 · ${reqs.length} 次请求 · 累计输入 ${fmt(sum(reqs,'input'))} · 累计输出 ${fmt(sum(reqs,'output'))} · ${when(reqs.at(-1).time,true)} 更新。分类与耗时按本地记录估算。` + (data.skipped ? ` 跳过 ${data.skipped} 条不完整记录。` : '')
+  const usage = window.teamMath.sumUsage(reqs)
+  $('footer').textContent = `${turns.length} 轮 · ${reqs.length} 次请求 · ${usage.partial ? '已知用量' : '累计用量'} 输入 ${fmt(usage.input)} · 输出 ${fmt(usage.output)} · ${when(reqs.at(-1).time,true)} 更新。分类与耗时按本地记录估算。` + (data.skipped ? ` 跳过 ${data.skipped} 条不完整记录。` : '')
   buildEvents()
   const eventTop = $('eventList').scrollTop
   renderEvents()
@@ -342,17 +343,17 @@ async function showDetail(r = current()) {
   try {
     const info = await queryLens({op:'detail',id:data.id,request:r.index,version:data.version})
     if (!dialog.open || $('lookup')) return
-    const gap = r.input - info.raw
-    const adjustment = gap > 0
+    const gap = r.input == null ? null : r.input - info.raw
+    const adjustment = gap == null ? '实测输入未知，下表显示可见内容的估算。' : gap > 0
       ? `未归因 <b>${fmt(gap)}</b>（${pct(gap,r.input)}）。日志没有逐项用量，差额可能来自请求封装、未记录内容或估算偏差。`
       : gap < 0 ? `估值高出 ${fmt(-gap)}，下表已按原值的 ${pct(info.scale,1)} 等比缩小。上下文浏览器保留原值。` : '估算合计与实测输入一致。'
     const images = info.images ? `图片 ${info.images} 张，估算 ≈ ${fmt(info.imageTokens)} Token${r.model === 'gpt-6.3-astra' ? '，参照 gpt-6-astra 规则' : ''}。` : ''
     const unknown = info.media - info.images
     $('modalBody').innerHTML = `<div class="metrics"><span>实测输入 <b>${fmt(r.input)}</b></span><span>可见估算 <b>${fmt(info.raw)}</b></span><span>估算 / 实测 <b>${pct(info.raw,r.input)}</b></span></div>
       <p>${adjustment}<br>文本分词 · ${esc(info.encoding)}${info.fallback ? '（当前模型无公开映射，使用近似编码）' : ''}<br>${images}${unknown ? unknown+' 个媒体项缺少适用规则或尺寸，未计入估值。' : ''}</p>
-      <p>已缓存 ${fmt(r.cached)} · 未缓存 ${r.cached==null?'—':fmt(r.input-r.cached)}<br>输出 ${fmt(r.output)} · 其中推理 ${fmt(r.reasoning)}<br>${info.reset?'本次从初始记录或压缩快照开始。':'新增列统计上次请求之后进入上下文的内容，包括上次输出及工具返回。'}</p>
+      <p>已缓存 ${fmt(r.cached)} · 未缓存 ${fmt(r.uncached)}<br>输出 ${fmt(r.output)} · 其中推理 ${fmt(r.reasoning)}<br>${info.reset?'本次从初始记录或压缩快照开始。':'新增列统计上次请求之后进入上下文的内容，包括上次输出及工具返回。'}</p>
       <table><thead><tr><th>来源</th><th>条目</th><th>估算占用</th><th>新增估算</th></tr></thead><tbody>
-      ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${x.kind === 'image' && !x.total && !info.scaled ? '—' : fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
+      ${info.items.map(x=>`<tr><td>${dot(x.kind)} ${esc(x.label)}</td><td>${fmt(x.count)}</td><td>${x.unparsed || (x.kind === 'image' && !x.total && !info.scaled) ? '—' : fmt(x.total)}</td><td>${x.added?'+'+fmt(x.added):'—'}</td></tr>`).join('')}</tbody></table>`
   } catch (e) { $('modalBody').textContent = e.message }
 }
 function chooseSession() {
@@ -568,8 +569,8 @@ $('live').onclick = () => {
 }
 $('help').onclick = () => modal('统计说明',`
   <b>统计卡片</b><p>左侧色带按累计 Token 展示输入条目和生成内容，右侧按活跃时长排列。两条色带的短刻线都表示轮次结束，悬停可查看轮次和步数。悬停思考、回复或工具调用可对照两张卡，点击色带定位请求。重复输入按同类条目大小分摊，位置对应条目首次出现的步骤。</p>
-  <b>时间线和浏览器</b><p>步骤对应一次模型请求，轮次取末次输入。增量按相邻两根柱的分类差值绘制。悬停预览整轮和该步的摘要、上下文与文件，移开还原。点击柱子固定，左右键换步。展开右侧分类只看该类的变化，合上还原。总览可以滚轮缩放，DNA 模式按输入条目原始顺序着色。浏览器单独选择比前步或比前轮，绿色为新增，红色为移除。</p>
-  <b>实测与估算</b><p>当前上下文卡使用最近一次实测输入。浏览器的“当前”包含该请求之后的工具返回和消息，展示下一次输入的可见内容估值。按模型选择 o200k_base 或 cl100k_base，缺少映射时使用前者近似。图片按尺寸和模型规则估算。估值超出实测时等比缩放，缺口列为未归因。点击时间线下的估算按钮查看详情。缓存已包含在输入，推理已包含在输出。</p>
+  <b>时间线和浏览器</b><p>步骤对应一次模型请求，轮次取末次输入。净变化按相邻两根柱的分类差值绘制。点击事件标记可查看同一步或同一轮的全部记录。悬停预览整轮和该步的摘要、上下文与文件，移开还原。点击柱子固定，左右键换步。展开右侧分类只看该类的变化，合上还原。总览可以滚轮缩放，在步骤下选 DNA 模式和新增片段，可按顺序查看新增内容的估值。压缩或换轨时退回净变化。浏览器单独选择比前步或比前轮，绿色为新增，红色为移除。</p>
+  <b>实测与估算</b><p>当前上下文卡显示最近一次请求的输入量，缺少实测值时显示「—」。浏览器的“当前”包含该请求之后的工具返回和消息，展示下一次输入的可见内容估值。按模型选择 o200k_base 或 cl100k_base，缺少映射时使用前者近似。图片按尺寸和模型规则估算。估值超出实测时等比缩放，缺口列为未归因。点击时间线下的估算按钮查看详情。缓存已包含在输入，推理已包含在输出。</p>
   <b>事件与计时</b><p>输入回落不一定代表剪枝。仅日志明确标记时记录压缩。模型请求与工具按日志时间估算，缺失阶段不拆算。不按未知的代理费率估价。</p>
   <b>功能调用</b><p>工具调用包含失败和未见结果的请求。程序有实际派发时按派发次数统计，无派发时按程序本身计一次。脚本中的方法名、同一调用的其他身份和 Skill 证据不另计次数。核对 Skill 可按名称、说明或路径搜索，展开查看读取或注入依据。目录仅表示可用。</p>
   <b>团队文件活动</b><p>切换到整个团队后可按 Agent 筛选。选中历史步骤时按时间对齐其他线程。展开文件可查看日志中保留的工具输出或补丁，也可跳到来源会话。预览不读取磁盘当前版本。</p>

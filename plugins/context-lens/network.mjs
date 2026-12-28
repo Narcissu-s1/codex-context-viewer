@@ -6,7 +6,11 @@ import { createZstdDecompress } from 'node:zlib'
 
 // 只读取所选线程的委派树，缓存轻量统计，不在每次刷新时扫描全部压缩会话。
 const summaries = new Map()
-const activityRow = /"(?:token_usage_record|turn_context|token_count|task_started|task_complete|turn_aborted|collab_agent_spawn_end|SubAgentActivity|CollabAgentToolCall)"/
+const activityRow = /"(?:token_usage_record|turn_context|token_count|task_started|task_complete|turn_aborted|collab_agent_spawn_end|collab_agent_wait_end|SubAgentActivity|CollabAgentToolCall)"/
+
+function shortText(value) {
+  return typeof value === 'string' ? value.slice(0, 400).replace(/\s+/g,' ').trim().slice(0, 180) : ''
+}
 
 async function summarize(thread) {
   const result = {
@@ -17,16 +21,48 @@ async function summarize(thread) {
   const clock = taskClock()
   const ledger = usageLedger()
   const edges = new Set()
-  const compactions = new Set()
+  const relations = new Map()
+  const compactions = new Map()
+  function recordCompaction(time, line) {
+    // 无时间的压缩按原始记录去重，避免不同的压缩都挤到同一个空键。
+    const key = Number.isFinite(time) ? time : createHash('sha256').update(line).digest('hex')
+    compactions.set(key, Number.isFinite(time) ? time : null)
+  }
   let parentHint, inheritedHistory = false
   result.skipped = 0
 
-  function recordSpawn(child, time, batch) {
+  function recordSpawn(child, time, {id, batch, summary} = {}) {
+    if (typeof child !== 'string' || !child || child === thread.id) return
     const edge = children.get(child) || { messages:0 }
     edge.started = true
-    if (Number.isFinite(time)) edge.time ??= time
+    if (Number.isFinite(time)) edge.time = Math.min(edge.time ?? time, time)
+    if (typeof id === 'string' && id) edge.id ??= id
     if (batch) edge.batch = batch
+    if (summary) edge.summary ??= summary
     children.set(child, edge)
+  }
+
+  function recordRelation(kind, child, time, id, summary) {
+    if (typeof child !== 'string' || !child || child === thread.id) return
+    const source = child
+    const target = kind === 'report' ? thread.id : null
+    const eventId = JSON.stringify([kind, thread.id, child, id || (Number.isFinite(time) ? time : null)])
+    if (!relations.has(eventId)) {
+      const event = {kind,eventId,source,target,time:Number.isFinite(time)?time:null,summary}
+      if (typeof id === 'string' && id) event.recordId = id
+      relations.set(eventId,event)
+    }
+  }
+
+  function recordWait(statuses, time, id) {
+    if (!statuses || typeof statuses !== 'object' || Array.isArray(statuses)) return
+    // 等待工具明确返回了子代理结果，才标记为接收方可见的回报。
+    for (const [child,status] of Object.entries(statuses)) {
+      if (!status || typeof status !== 'object') continue
+      if (Object.hasOwn(status,'completed') || status.status === 'completed') {
+        recordRelation('report',child,time,id,shortText(status.completed ?? status.message) || '等待工具返回完成结果')
+      }
+    }
   }
 
   for (const file of new Set(thread.files)) {
@@ -47,7 +83,7 @@ async function summarize(thread) {
           const t = Date.parse(header.match(/"timestamp"\s*:\s*"([^"]+)"/)?.[1])
           const owner = header.match(/"thread_id"\s*:\s*"([^"]+)"/)?.[1]
           if (!owner || owner === thread.id) {
-            if (kind === 'compacted') compactions.add(Number.isFinite(t) ? t : null)
+            if (kind === 'compacted') recordCompaction(t, line)
             if (result.status === 'running' && Number.isFinite(t)) result.time = Math.max(result.time ?? t,t)
           }
         }
@@ -84,7 +120,7 @@ async function summarize(thread) {
       const time = Date.parse(row.timestamp)
       if (Number.isFinite(time)) result.time = Math.max(result.time ?? time,time)
       if (row.type === 'compacted') {
-        compactions.add(Number.isFinite(time) ? time : null)
+        recordCompaction(time, line)
       } else if (row.type === 'token_usage_record') {
         if (!p.usage) result.skipped++
         else ledger.record(p,true,row.timestamp)
@@ -105,25 +141,31 @@ async function summarize(thread) {
           if (Number.isFinite(at)) clock.record(p,at,previous)
           else result.skipped++
         } else if (p.type === 'collab_agent_spawn_end' && p.new_thread_id) {
-          recordSpawn(p.new_thread_id, time)
+          recordSpawn(p.new_thread_id, time, {id:p.call_id,summary:shortText(p.prompt)})
+        } else if (p.type === 'collab_agent_wait_end' && (!p.sender_thread_id || p.sender_thread_id === thread.id)) {
+          recordWait(p.statuses,time,p.call_id)
         } else if (p.type === 'item_completed') {
           const item = p.item
-          if (item?.type === 'SubAgentActivity' && item.agent_thread_id) {
+          if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && item.agent_thread_id) {
             const child = item.agent_thread_id
             const key = JSON.stringify([item.id || row.timestamp,child,item.kind])
             if (edges.has(key)) continue
             edges.add(key)
-            if (item.kind === 'started') recordSpawn(child, time)
+            if (item.kind === 'started') recordSpawn(child, time, {id:item.id,summary:shortText(item.prompt)})
             else {
               const edge = children.get(child) || { started:false, messages:0 }
               if (item.kind === 'interacted') edge.messages++
               children.set(child, edge)
+              if (item.kind === 'completed') recordRelation('complete', child, time, item.id, '子代理任务已完成')
             }
-          } else if (item?.type === 'CollabAgentToolCall' && /spawn/i.test(item.tool)) {
+          } else if (item?.type === 'CollabAgentToolCall' && /^spawn(?:_?agent)?$/i.test(item.tool)) {
             if (!Array.isArray(item.receiver_thread_ids)) continue
             for (const child of item.receiver_thread_ids) {
-              recordSpawn(child, time, item.receiver_thread_ids.length > 1 ? item.id : undefined)
+              recordSpawn(child, time, {id:item.id, batch:item.receiver_thread_ids.length > 1 ? item.id : undefined,
+                summary:shortText(item.prompt)})
             }
+          } else if (item?.type === 'CollabAgentToolCall' && /^wait(?:_?agent)?$/i.test(item.tool)) {
+            recordWait(item.agents_states,time,item.id)
           }
         }
       }
@@ -133,7 +175,7 @@ async function summarize(thread) {
   const series = []
   Object.assign(result, ledger.finish(series), { ms, incomplete })
   if (result.skipped) result.usage.partial = true
-  return { result, children, intervals, parentHint, inheritedHistory, compactions, series:Float64Array.from(series) }
+  return { result, children, intervals, parentHint, inheritedHistory, compactions, relations, series:Float64Array.from(series) }
 }
 
 async function readThread(thread) {
@@ -238,14 +280,18 @@ export async function pulseFor(threads, id, previousVersion) {
   const {version, nodes, missing, family} = await familyFor(threads, id)
   if (previousVersion === version) return { unchanged:true }
   const tracks = nodes.map(({id, parent, title, groups}) => {
-    const {series, intervals, inheritedHistory, compactions, children} = family.get(id)
-    const events = Array.from(compactions, time => ({kind:'compact', time}))
+    const {series, intervals, inheritedHistory, compactions, children, relations} = family.get(id)
+    const events = Array.from(compactions, ([key,time]) => ({kind:'compact', time, source:id, target:null,
+      eventId:JSON.stringify(['compact',id,key]),summary:'压缩上下文'}))
     for (const [child, edge] of children) {
       if (!edge.started) continue
-      const event = {kind:'spawn', child, time:edge.time ?? null}
+      const event = {kind:'spawn', child, source:id, target:child, time:edge.time ?? null,
+        eventId:JSON.stringify(['spawn',id,child]),summary:edge.summary || '创建子代理'}
+      if (edge.id) event.recordId = edge.id
       if (edge.batch) event.batch = edge.batch
       events.push(event)
     }
+    events.push(...relations.values())
     events.sort((a,b) => (a.time ?? Infinity) - (b.time ?? Infinity))
     return {id, parent, title, inherited:inheritedHistory, intervals, events, points:pulsePoints(series, groups)}
   })

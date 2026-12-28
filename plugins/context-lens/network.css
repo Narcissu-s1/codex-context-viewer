@@ -158,6 +158,8 @@
 }
 #network .net-open{color:var(--accent);border:1px solid var(--line);font-size:12px;padding:1px 6px}
 #network .net-node.net-preview{border-color:var(--accent);box-shadow:0 2px 9px #28325d1c}
+#network .net-node.net-related,#network .net-info.net-related{outline:1px solid var(--accent);outline-offset:-1px}
+#network [data-net-locate]{margin-top:6px}
 #network .net-node{transition:border-color .14s,box-shadow .14s}
 #network .net-meter i{transition:width .18s ease}
 #network .net-tree.net-pair{place-content:center;min-height:310px}
