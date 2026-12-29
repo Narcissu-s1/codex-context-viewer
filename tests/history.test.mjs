@@ -97,6 +97,18 @@ test('团队文件列表携带读取时版本，子会话更新后旧预览只�
   assert.equal((await getData({op:'inspect',id:child})).version,fresh.version)
 })
 
+test('交错打开两份会话只复用同版本的在途分析，完成后仍只缓存最后一份', async t => {
+  const {getData,write}=await fixture(t)
+  const inspect=thread=>getData({op:'inspect',id:thread})
+  const [a,b,again]=await Promise.all([inspect(id),inspect(child),inspect(id)])
+  assert.equal(a.turns,again.turns)
+  assert.notEqual(a.turns,b.turns)
+  assert.equal((await inspect(id)).turns,again.turns)
+  assert.notEqual((await inspect(child)).turns,b.turns)
+  write(id,log(id,'新版本'))
+  assert.notEqual((await inspect(id)).version,a.version)
+})
+
 test('技能范围只包含当时可见的目录，跨目录替换与压缩保留来源', async t => {
   const {getData,write} = await fixture(t)
   write(id,line('session_meta',{id})+catalog('first')+usage('a')+catalog('second')+usage('b')+

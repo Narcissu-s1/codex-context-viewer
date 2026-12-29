@@ -17,6 +17,7 @@ const checkVersion = createVersionChecker(join(home, 'cache', manifest.name))
 const threads = new Map()
 const fileInfo = new Map()
 const agentUsage = new Map()
+const inFlight = new Map()
 const historical = new Set(['browse','detail','piece','skills','command','filePreview'])
 const stale = '会话记录已变化，请刷新后重试。'
 let scanned = 0
@@ -260,13 +261,17 @@ export async function getData(args, signal) {
     return agentUsage.get(id).job
   }
   if (cache?.id !== id || cache.version !== revision) {
-    const cursor = { state:cache?.id === id ? cache.cursor.state : null }
-    const entry = { id, version: revision, cursor }
-    entry.result = analyze(thread.files, id, cursor).then(data => {
-      entry.version = scannedVersion(thread, revision)
-      return data
-    })
-    cache = entry
+    // A、B、A 交错打开时复用尚未完成的同版读取，完成后仍只缓存当前会话。
+    if (!inFlight.has(revision)) {
+      const cursor = { state:cache?.id === id ? cache.cursor.state : null }
+      const entry = { id, version: revision, cursor }
+      entry.result = analyze(thread.files, id, cursor).then(data => {
+        entry.version = scannedVersion(thread, revision)
+        return data
+      }).finally(() => inFlight.delete(revision))
+      inFlight.set(revision, entry)
+    }
+    cache = inFlight.get(revision)
   }
   const active = cache
   const data = await active.result.catch(error => {
