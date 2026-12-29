@@ -160,7 +160,12 @@ em.minus,.gone em{color:var(--red);background:color-mix(in srgb,var(--red) 10%,t
 #events .card-head{flex-wrap:wrap}
 #eventFilter{max-width:100%;flex-wrap:wrap;gap:0}
 #eventFilter button{padding:1px 5px}
-#eventFilter button:not(.on){color:var(--ink)}
+:is(#eventFilter button,#files .seg [data-filter]){
+  --chip:color-mix(in srgb,var(--ink,var(--blue)) 54%,var(--text));
+  color:var(--chip);transition:none;flex:none
+}
+:is(#eventFilter button,#files .seg [data-filter]):hover{background:color-mix(in srgb,var(--ink,var(--blue)) 12%,transparent)}
+:is(#eventFilter button,#files .seg [data-filter]).on{background:var(--chip);color:var(--panel)}
 #eventList{overflow:auto;max-height:325px;margin-top:7px}
 .eventRow{width:100%;justify-content:flex-start;gap:6px;text-align:left;padding:3px 5px;min-height:25px}
 .eventRow:nth-child(odd){background:var(--soft)}

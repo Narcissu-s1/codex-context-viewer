@@ -4,6 +4,7 @@
 :is(#files,#commands) h2 svg{color:var(--muted)}
 :is(#files,#commands) h2 small{font-weight:400;font-size:12px}
 :is(#files,#commands) .seg{margin-left:auto}
+#files .card-head .seg{max-width:100%;flex-wrap:wrap}
 :is(#files,#commands) .seg button{padding-inline:6px;white-space:nowrap;transition:background-color .13s,color .13s}
 :is(#files,#commands) .seg .on{color:white}
 .act-controls{display:flex;align-items:center;gap:7px;margin:9px 0 8px}
@@ -24,10 +25,13 @@
 .act-jump{background:none;border:0;padding:1px 2px;cursor:pointer;line-height:1.5}
 .act-jump:not(.act-log):hover{color:var(--blue);text-decoration:underline}
 .act-scroll .act-badge{background:color-mix(in srgb,currentColor 10%,transparent);font-size:11px;border-radius:4px;padding:1px 4px;white-space:nowrap}
-.act-read,.seg button.act-read{color:#287afa}
-.act-image,.seg button.act-image{color:#aa4af2}
-.act-write,.act-plus,.seg button.act-write{color:var(--green)}
-.act-search,.act-slow,.seg button:is(.act-slow,.act-search){color:var(--orange)}
+.act-read{--ink:#287afa}
+.act-image{--ink:#aa4af2}
+.act-write{--ink:var(--green)}
+.act-search{--ink:var(--orange)}
+.act-read,.act-image,.act-write,.act-search{color:var(--ink)}
+.act-plus{color:var(--green)}
+.act-slow,.seg button.act-slow{color:var(--orange)}
 .act-bg,.act-ok,.seg button.act-bg{color:#00a68d}
 .act-minus,.act-failed,.seg button.act-failed{color:var(--red)}
 .act-scroll .act-slow{color:var(--orange)}
