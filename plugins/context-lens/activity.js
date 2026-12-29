@@ -413,7 +413,7 @@
         else chosen.add(agent)
         return team.select(chosen)
       }
-      if (filter) state.filter = filter
+      if (filter) state.filter = state.filter === filter ? 'all' : filter
       else if (sort) state.sort = sort
       else return
       paint()

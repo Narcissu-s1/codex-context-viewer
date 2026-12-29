@@ -209,7 +209,15 @@ const eventStyles = {
 function renderEvents() {
   const options = ['全部', '注入','压缩','回落','模型','协作','读取','提问','计划'].filter(k => ['全部','注入','压缩','模型'].includes(k) || eventRows.some(x=>x.kind===k))
   if (!options.includes(eventKind)) eventKind = '全部'
-  $('eventFilter').innerHTML = options.map(k=>`<button style="--ink:${eventStyles[k]?.[1]||'var(--blue)'}" class="${k===eventKind?'on':''}" data-event="${k}">${k} ${k==='全部'?eventRows.length:eventRows.filter(x=>x.kind===k).length}</button>`).join('')
+  $('eventFilter').innerHTML = options.map(k=>`<button style="--ink:${eventStyles[k]?.[1]||'var(--blue)'}" data-event="${k}">${k} ${k==='全部'?eventRows.length:eventRows.filter(x=>x.kind===k).length}</button>`).join('')
+  renderEventList()
+}
+function renderEventList() {
+  for (const button of $('eventFilter').children) {
+    const active = button.dataset.event === eventKind
+    button.classList.toggle('on', active)
+    button.setAttribute('aria-pressed', active)
+  }
   $('eventList').innerHTML = eventRows.filter(x=>eventKind==='全部'||x.kind===eventKind).reverse().map(x=>{
     const r = data.requests[x.index]
     const [symbol,ink] = eventStyles[x.kind]
@@ -506,7 +514,10 @@ dialog.addEventListener('close', () => {
 $('close').onclick = () => dialog.close()
 $('choose').onclick = chooseSession
 $('eventFilter').onclick = e => {
-  if (e.target.dataset.event) { eventKind = e.target.dataset.event; renderEvents() }
+  const kind = e.target.dataset.event
+  if (!kind) return
+  eventKind = kind === eventKind ? '全部' : kind
+  renderEventList()
 }
 $('eventList').onclick = e => {
   const row = e.target.closest('[data-event-id]')
