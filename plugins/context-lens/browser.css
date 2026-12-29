@@ -98,7 +98,7 @@
 #browseList .markdown>:first-child { margin-top:0 }
 #browseList .markdown>:last-child { margin-bottom:0 }
 #browseList .systemPiece { padding:4px 0; border-top:1px solid var(--line) }
-#browseList .contents:not(.flatText)>.systemPiece:nth-child(odd):not(.located,.new,.gone) { background:var(--soft) }
+#browseList .contents:not(.flatText)>:nth-child(odd of .systemPiece:not([hidden])):not(.located,.new,.gone) { background:var(--soft) }
 #browseList .systemPiece .bodyText { padding:0 }
 #browseList .systemPiece .pieceText { max-height:none; overflow:visible; overflow-wrap:anywhere }
 #browseList .systemMeta {
