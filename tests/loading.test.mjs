@@ -79,6 +79,24 @@ test('无响应 ID 的旧快照只在含逐请求用量的同一轮被排除',as
   assert.deepEqual(requests.map(r=>[r.turn,r.total]),[[1,410],[2,9],[3,410]])
 })
 
+test('补丁跨续读点返回时重建发起步，保留结构化记录及旧版未确认状态',async t=>{
+  const {file}=fixture(t)
+  const cursor={}
+  const patch=line('response_item',{type:'custom_tool_call',name:'apply_patch',call_id:'p',
+    input:'*** Begin Patch\n*** Add File: a.txt\n+one\n*** Add File: b.txt\n+two\n*** End Patch'})
+  const change=event('item_completed',{item:{id:'inner',type:'FileChange',status:'failed',
+    changes:{'a.txt':{type:'add',content:'one'}}}})
+  writeFileSync(file,first+patch+usage('p1')+change+event('token_count',{info:{}}))
+  const old=await analyze([file],id,cursor)
+  assert.ok(cursor.state)
+  appendFileSync(file,line('response_item',{type:'custom_tool_call_output',call_id:'p',
+    output:'Success. Updated the following files:\nA a.txt\nA b.txt\n'})+event('task_complete'))
+  const current=await analyze([file],id,cursor)
+  assert.deepEqual(old.requests[1].files.map(r=>r.status),['failed','unknown'])
+  assert.deepEqual(current.requests[1].files.map(r=>[r.status,r.added]),[['failed',undefined],['ok',1]])
+  assert.deepEqual(current,await analyze([file],id))
+})
+
 test('前缀重写、截断、半行和未结算用量不误用旧状态', async t => {
   const {file} = fixture(t)
   const cursor = {}

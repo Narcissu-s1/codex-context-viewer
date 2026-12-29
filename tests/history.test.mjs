@@ -109,6 +109,31 @@ test('交错打开两份会话只复用同版本的在途分析，完成后仍�
   assert.notEqual((await inspect(id)).version,a.version)
 })
 
+test('跨步骤返回的补丁归发起步骤，单会话、团队文件与历史预览使用相同索引', async t => {
+  const {getData,write} = await fixture(t)
+  const input = '*** Begin Patch\n*** Add File: a.txt\n+alpha\n*** Update File: b.txt\n@@\n-before\n+after\n*** End Patch'
+  const patch = line('response_item',{type:'custom_tool_call',name:'apply_patch',call_id:'patch',input})
+  const returned = line('response_item',{type:'custom_tool_call_output',call_id:'patch',
+    output:'Success. Updated the following files:\nA a.txt\nM b.txt\n'})
+  write(child,line('session_meta',{id:child,cwd:'/work'})+event('task_started',{turn_id:'t'})+
+    patch+usage('a')+event('token_count',{info:{}})+returned+returned+usage('b')+event('task_complete'))
+  const read = (version,request,piece) => getData({op:'filePreview',id:child,version,request,piece})
+  const team = await getData({op:'files',id:child})
+  assert.deepEqual(team.files.map(r=>[r.index,r.fileIndex,r.path,r.status,r.added,r.removed]),
+    [[0,0,'a.txt','ok',1,0],[0,1,'b.txt','ok',1,1]])
+  const previous = await read(team.version,0,1)
+  assert.match(previous.preview.text,/^-before\n\+after$/m)
+  assert.doesNotMatch(previous.preview.text,/alpha/)
+  const single = await getData({op:'inspect',id:child})
+  assert.equal(single.version,team.version)
+  assert.deepEqual(single.requests[0].files.map(r=>[r.path,r.status,r.added,r.removed]),
+    team.files.map(r=>[r.path,r.status,r.added,r.removed]))
+  assert.equal(single.requests[0].calls.filter(r=>r.counted).length,1)
+  assert.equal(single.requests[1].files.length,0)
+  assert.deepEqual(await read(single.version,0,1),previous)
+  assert.deepEqual(await getData({op:'files',id:child}),team)
+})
+
 test('技能范围只包含当时可见的目录，跨目录替换与压缩保留来源', async t => {
   const {getData,write} = await fixture(t)
   write(id,line('session_meta',{id})+catalog('first')+usage('a')+catalog('second')+usage('b')+

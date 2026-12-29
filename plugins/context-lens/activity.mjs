@@ -2,6 +2,7 @@ import { win32, posix } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { fileChanges, patchSegments } from './patch.mjs'
 
 const home = homedir().replaceAll('\\', '/')
 const lines = text => text ? text.split(/\r?\n/).length - Number(text.endsWith('\n')) : 0
@@ -30,9 +31,10 @@ function filePath(input) {
 }
 
 function changes(change) {
+  if (change.type !== 'update' && typeof change.content !== 'string') return {}
   if (change.type === 'add') return { added:lines(change.content), removed:0 }
   if (change.type === 'delete') return { added:0, removed:lines(change.content) }
-  if (!change.unified_diff) return {}
+  if (typeof change.unified_diff !== 'string' || !change.unified_diff) return {}
   let added = 0, removed = 0
   for (const line of change.unified_diff.split('\n')) {
     if (line.startsWith('+') && !line.startsWith('+++ ')) added++
@@ -154,10 +156,20 @@ function previewOf(text, label) {
   return { label, text, truncated }
 }
 
+function isPatchCall(p) {
+  return (p.type === 'custom_tool_call' || p.type === 'function_call') &&
+    p.name === 'apply_patch' && (!p.namespace || p.namespace === 'functions')
+}
+
 export function activityFor(events, cwd) {
   const commands = [], files = [], seen = new Set()
   const outputs = new Map()
   const legacy = []
+  const patches = new Map(), open = new Set()
+  function pathKey(value) {
+    const path = absolutePath(value, cwd) || value.replaceAll('\\','/').replace(/^\.\//,'')
+    return /^[a-z]:\//i.test(path) ? path.toLowerCase() : path
+  }
   let activeCall
   function addCommand(item,p,callId) {
     const row = shellRecord(item,p)
@@ -170,11 +182,26 @@ export function activityFor(events, cwd) {
       files.push({...file,command,callId,time:p.started_at_ms,absolutePath:absolute,preview})
     }
   }
-  for (const {type,payload:p} of events) {
+  for (const event of events) {
+    const {type,payload:p} = event
     if (type === 'response_item') {
       // 一次外层工具调用可能执行多条命令。执行项的 id 与上下文中的 call_id 不同。
-      if (p.type.endsWith('_call')) activeCall = p.call_id
-      if (p.type.endsWith('_call_output') && activeCall === p.call_id) activeCall = undefined
+      if (p.type.endsWith('_call')) {
+        activeCall = p.call_id || p.id
+        const key = activeCall || p
+        if (isPatchCall(p) && !patches.has(key)) patches.set(key, {call:p, paths:new Set(), evidence:[event]})
+        open.add(key)
+      }
+      if (p.type.endsWith('_call_output')) {
+        const key = p.call_id || (open.size === 1 && open.values().next().value)
+        const patch = patches.get(key)
+        if (patch && !patch.output && p.type === patch.call.type + '_output') {
+          patch.output = p
+          patch.evidence.push(event)
+        }
+        open.delete(key)
+        if (activeCall === p.call_id) activeCall = undefined
+      }
       if (p.type === 'function_call' && /^(exec_command|shell_command|shell)$/.test(p.name)) legacy.push(p)
       if (p.type === 'function_call_output') outputs.set(p.call_id, p.output)
       continue
@@ -189,15 +216,31 @@ export function activityFor(events, cwd) {
       files.push({kind:'image',path:filePath(item.path),callId,time:p.started_at_ms})
     }
     if (item.type === 'FileChange') {
-      for (const [file,change] of Object.entries(item.changes || {})) {
-        const path = filePath(change.move_path || file)
+      const parent = item.parent_call_id || p.call_id || (item.call_id !== item.id && item.call_id)
+      const key = parent || (patches.has(item.id) ? item.id : open.size === 1 && open.values().next().value)
+      const patch = patches.get(key)
+      patch?.evidence.push(event)
+      const owner = patch ? patch.call.call_id || patch.call.id : parent || (typeof key === 'string' ? key : item.id)
+      for (const {path:raw,change,status} of fileChanges(item,pathKey)) {
+        const path = filePath(raw)
         if (!path) continue
-        const failed = /fail|denied|declin|cancel/i.test(item.status)
+        patch?.paths.add(pathKey(raw))
         const label = change.type === 'add' ? '新增内容' : change.type === 'delete' ? '删除内容' : '补丁'
-        const preview = previewOf(change.unified_diff || change.content, failed ? label + ' · 未应用' : label)
-        files.push({kind:'write',path,op:change.type,callId,time:p.started_at_ms,preview,
-          status:failed?'failed':'ok',...(!failed && changes(change))})
+        const preview = previewOf(change.unified_diff || change.content, status === 'ok' ? label : label + ' · 未确认应用')
+        files.push({kind:'write',path,op:change.type,callId:owner,time:p.started_at_ms,preview,
+          status,...(status === 'ok' && changes(change))})
       }
+    }
+  }
+  // 同一调用的执行项优先。原始补丁只补充缺失的文件段，不能重复计算已经落盘的变更。
+  for (const {call, output, paths} of patches.values()) {
+    for (const part of patchSegments(call, output, pathKey)) {
+      const path = filePath(part.path)
+      if (!path || paths.has(pathKey(part.path))) continue
+      const {op,status,added,removed} = part
+      const preview = previewOf(part.text, status === 'ok' ? '补丁' : '补丁 · 未确认应用')
+      files.push({kind:'write',path,op,callId:call.call_id || call.id,preview,status,
+        ...(status === 'ok' && {added,removed})})
     }
   }
   // 旧日志没有独立的执行项，只使用工具返回开头的退出码和用时字段。
@@ -221,5 +264,5 @@ export function activityFor(events, cwd) {
     const relative = workspacePath(absolute, workspace)
     if (relative !== absolute) file.displayPath = relative.replaceAll('\\', '/')
   }
-  return {files,commands}
+  return {files,commands,patches}
 }

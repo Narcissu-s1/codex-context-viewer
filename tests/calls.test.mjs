@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { extractCalls } from '../plugins/context-lens/calls.mjs'
+import { activityFor } from '../plugins/context-lens/activity.mjs'
 
 const response = payload => ({type:'response_item', payload})
 const call = (call_id, name = 'exec_command', fields) => response({type:'function_call', call_id, name, ...fields})
@@ -10,6 +11,76 @@ const returned = call_id => response({type:'custom_tool_call_output', call_id, o
 const done = (id, fields) => ({type:'event_msg', payload:{type:'item_completed', item:{type:'CommandExecution', id, ...fields}}})
 const counted = rows => rows.filter(row => row.counted)
 const skills = rows => rows.filter(row => row.kind === 'skill')
+const patch = (call_id, body) => response({type:'custom_tool_call',call_id,name:'apply_patch',
+  input:'*** Begin Patch\n'+body+'\n*** End Patch'})
+const patchResult = (call_id, output) => response({type:'custom_tool_call_output',call_id,output})
+const success = files => 'Success. Updated the following files:\n'+files+'\n'
+
+test('补丁只用实际执行证据，重复结构化记录覆盖原始补丁且保留外层调用', () => {
+  const add = patch('a','*** Add File: notes.md\n+old')
+  const result = patchResult('a',success('A notes.md'))
+  const item = done('inner',{type:'FileChange',parent_call_id:'a',call_id:'inner',status:'completed',
+    changes:{'C:\\repo\\notes.md':{type:'add',content:'new\n'}}})
+  const files = events => activityFor(events,'C:\\repo').files
+  assert.deepEqual(files([add,result]).map(r=>[r.path,r.added,r.status]),[['notes.md',1,'ok']])
+  const rows = files([add,add,item,item,result])
+  assert.deepEqual(rows.map(r=>[r.displayPath,r.added,r.preview.text,r.callId]),[['notes.md',1,'new\n','a']])
+  for (const status of ['failed','declined','interrupted','inProgress',undefined]) {
+    const [row] = files([add,done('inner',{...item.payload.item,status}),result])
+    assert.notEqual(row.status,'ok')
+    assert.equal(row.added,undefined)
+  }
+  assert.equal(files([program('outer', 'text("tools.apply_patch()")'),returned('outer')]).length,0)
+  assert.equal(files([response({type:'message',role:'user',content:add.payload.input})]).length,0)
+  const nested = files([program('p','await tools.apply_patch(input)'),
+    done('i',{...item.payload.item,id:'i',parent_call_id:undefined,call_id:'i'}),returned('p')])
+  assert.deepEqual(nested.map(r=>[r.displayPath,r.callId]),[['notes.md','p']])
+})
+
+test('补丁多文件、移动、CRLF、分块及删除缺失原文，只累计确认成功的段', () => {
+  const input = ['*** Begin Patch','*** Add File: a.txt','+one','+two','*** Update File: b.txt',
+    '*** Move to: lib\\c.txt','@@','-before','@@ another','+after','*** End of File',
+    '*** Delete File: d.txt','*** End Patch'].join('\r\n')
+  const change = call('patch','apply_patch',{arguments:JSON.stringify({input})})
+  const files = text=>activityFor([change,output('patch',JSON.stringify({output:text,metadata:{exit_code:0}}))],'C:\\repo').files
+  const rows = files(success('A a.txt\nM C:/repo/lib/c.txt\nD d.txt'))
+  assert.deepEqual(rows.map(r=>[r.path,r.status,r.added,r.removed]),[
+    ['a.txt','ok',2,0],['lib/c.txt','ok',1,1],['d.txt','ok',0,undefined]])
+  assert.equal(counted(extractCalls([change])).length,1)
+  const partial = files('Patch stopped after 1 of 3 operations.\nA a.txt')
+  assert.deepEqual(partial.map(r=>[r.status,r.added]),[['ok',2],['unknown',undefined],['unknown',undefined]])
+  const item = done('partial',{type:'FileChange',status:'failed',stdout:'Patch stopped after 1 of 2 operations.\nA a.txt',
+    changes:{'a.txt':{type:'add',content:'one\ntwo\n'},'b.txt':{type:'add',content:'skip\n'}}})
+  assert.deepEqual(activityFor([item]).files.map(r=>[r.status,r.added]),[['ok',2],['unknown',undefined]])
+  for (const text of ['Patch stopped after 2 of 3 operations.\nA a.txt',
+    'Example:\n'+success('A a.txt\nM lib/c.txt\nD d.txt'),
+    'Patch stopped after 1 of 3 operations.\nA a.txt\n[...]',success('A a.txt\nM wrong.txt\nD d.txt')]) {
+    assert.ok(files(text).every(r=>r.status==='unknown' && r.added==null))
+  }
+})
+
+test('并行补丁同名路径只按调用 ID 关联，缺少关联、重复路径和截断均不推断成功', () => {
+  const a = patch('a','*** Add File: same.txt\n+one')
+  const b = patch('b','*** Add File: same.txt\n+two')
+  const ok = patchResult('a',success('A same.txt'))
+  const {files} = activityFor([a,b,patchResult('b','apply_patch verification failed: mismatch'),ok])
+  assert.deepEqual(files.map(r=>[r.callId,r.status,r.added]),[['a','ok',1],['b','failed',undefined]])
+  assert.match(files[1].preview.text,/\+two$/)
+  assert.ok(activityFor([a,b,patchResult(undefined,success('A same.txt'))]).files.every(r=>r.status==='unknown'))
+  const repeated = patch('a','*** Add File: same.txt\n+one\n*** Add File: same.txt\n+two')
+  const stopped = patchResult('a','Patch stopped after 1 of 2 operations.\nA same.txt')
+  assert.ok(activityFor([repeated,stopped]).files.every(r=>r.status==='unknown'))
+})
+
+test('程序内派发和直接命令保留相同的读取路径与可核对的搜索命中数', () => {
+  const read = done('read',{command:'cat a.md',parsed_cmd:[{type:'read',path:'a.md'}],exit_code:0})
+  const search = done('search',{command:'rg -n word',parsed_cmd:[{type:'search',query:'word'}],
+    aggregated_output:'a.md:1:word\na.md:2:word\nb.md:4:word',exit_code:0})
+  const rows = events=>activityFor(events).files.map(r=>[r.kind,r.path,r.hits])
+  const expected = [['read','a.md',undefined],['search','a.md',2],['search','b.md',1]]
+  assert.deepEqual(rows([read,search]),expected)
+  assert.deepEqual(rows([program('p','await tools.exec_command({})'),read,search,returned('p')]),expected)
+})
 
 test('同名调用按 ID 独立结算，重放、晚到的输出和重复完成不增加行数', () => {
   const rows = extractCalls([call('A'), call('B'), done('A'), call('B'), done('A'), output('A', 'ok')])

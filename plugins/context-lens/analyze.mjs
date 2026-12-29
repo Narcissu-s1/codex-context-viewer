@@ -93,10 +93,11 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
   if (cursor && !resumable) cursor.state = null
   let {requests = [], turns = [], snapshots = [], seen = new Map(), context = new Context(),
     model, limit, base, skipped = 0, lastTotal, compressed = false,
-    directTurns = new Set(), anonymousTurns = new Set(),
+    directTurns = new Set(), anonymousTurns = new Set(), patchIds = new Set(),
     effort, provider, tracks = [], results = new Map(), skillNames = new Set(), plans = new Map()} = saved || {}
   let turn = turns.at(-1), before, pending
   const replacements = corrections?.replacements || saved?.replacements || new Map()
+  const patchOwners = new Map(), latePatches = new Set()
   let rescan = false
   let events = []
   function indexResults(pieces, start, end) {
@@ -117,6 +118,12 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
       const activity = activityFor(events, context.cwd)
       pending.files = activity.files
       if (!filesOnly) pending.commands = activity.commands
+      // 补丁结果可以在用量结算后到达。只保留本次扫描用到的补丁证据，续读点仅存 ID。
+      for (const [callId,{evidence}] of activity.patches) {
+        if (typeof callId !== 'string' || patchIds.has(callId)) continue
+        patchIds.add(callId)
+        patchOwners.set(callId,{callId,request:pending,cwd:context.cwd,evidence})
+      }
     }
     if (pending && !filesOnly) {
       pending.calls = extractCalls(events)
@@ -155,6 +162,13 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
     pending = null
     events = []
     before = null
+  }
+
+  function patchResultId({type,payload:p}) {
+    if (type === 'response_item' && p.type.endsWith('_call_output')) return p.call_id
+    if (type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'FileChange') {
+      return p.item.parent_call_id || p.call_id || p.item.call_id || p.item.id
+    }
   }
 
   function record(p, time, source, response, usage) {
@@ -239,6 +253,18 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
       if (ordinal <= inherited && p.type === 'task_started' && id[14] === '7' &&
           p.turn_id?.[14] === '7' && p.turn_id > id && p.started_at >= created) inherited = 0
       const own = ordinal > inherited
+      const lateId = own && patchIds.size && patchResultId(event)
+      const late = lateId && patchIds.has(lateId)
+      if (late) {
+        const owner = patchOwners.get(lateId)
+        if (!owner) {
+          // 返回指向续读点以前的补丁。完整重读，避免改写面板仍在展示的旧快照。
+          return scan(files,id,filesOnly,signal,cursor)
+        }
+        owner.evidence.push(event)
+        latePatches.add(owner)
+        if (type === 'event_msg') continue
+      }
       if (type === 'compacted') {
         if (own && (pending || requests.length)) (pending || requests.at(-1)).compact = true
         if (own) finish()
@@ -261,7 +287,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
         if (own && pending && isOutput(p)) finish()
         if (own && isOutput(p) && !before) before = filesOnly || context.snapshot()
         if (filesOnly) {
-          if (own && (p.type.endsWith('_call') || p.type === 'function_call_output')) events.push(event)
+          if (own && !late && (p.type.endsWith('_call') || p.type.endsWith('_call_output'))) events.push(event)
           continue
         }
         if (p.type === 'message' && p.role === 'user' && own && turn && !turn.title) {
@@ -290,7 +316,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
           context.skillReads = context.skillEvidence.map(c => c.name)
         }
         context.ingest(p, source)
-        if (own) events.push(event)
+        if (own && !late) events.push(event)
         continue
       }
       if (!own) continue
@@ -360,6 +386,17 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
   if (rescan && !corrections) {
     return scan(files,id,filesOnly,signal,cursor,{directTurns,replacements})
   }
+  for (const {request,callId,cwd,evidence} of latePatches) {
+    const {files} = activityFor(evidence,cwd)
+    const index = request.files.findIndex(row => row.callId === callId)
+    request.files = request.files.filter(row => row.callId !== callId)
+    request.files.splice(index < 0 ? request.files.length : index,0,...files)
+    if (!filesOnly) {
+      const call = extractCalls(evidence).find(row => row.callId === callId)
+      const old = request.calls.findIndex(row => row.callId === callId)
+      if (call && old >= 0) request.calls[old] = call
+    }
+  }
   // 只有用量和工具事件均已结算的完整行才能续读。半行和未完成的请求留给下次全量扫描。
   if (resumable && terminated && !pending && !before && !events.length) {
     // 保持旧版返回值不可变。续读只会追加当前轨道，旧轨道和片段内容继续共享。
@@ -370,7 +407,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
     cursor.state = {
       file:files[0], id, end, hash:hash.digest('hex'), ordinal, inherited, created,
       requests, turns:turns.map(t => ({...t})), snapshots:nextSnapshots, seen, context:next,
-      model, limit, base, skipped, lastTotal, directTurns, anonymousTurns, replacements,
+      model, limit, base, skipped, lastTotal, directTurns, anonymousTurns, replacements, patchIds,
       compressed, effort, provider,
       tracks:nextTracks, results:new Map(results), skillNames, plans
     }

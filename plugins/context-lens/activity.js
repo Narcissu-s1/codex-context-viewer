@@ -283,7 +283,8 @@
           ${grouped ? `<span class="act-author" title="${esc(agents.get(r.threadId))}">${esc(agents.get(r.threadId))}</span>` : ''}
           <button type="button" class="act-log act-jump" data-file="${r.key}" title="查看对应的工具结果">
           <span class="act-op">${kindLabels[r.op] || fileKinds[r.kind]}</span>
-          ${r.status==='failed'?'<span class="act-failed">失败</span>':''}
+          ${r.status==='failed'?'<span class="act-failed">失败</span>':r.op && r.status==='unknown'?'<span class="muted">未确认</span>':''}
+          ${r.op==='delete' && r.status==='ok' && r.removed==null?'<span class="muted">删除行数未知</span>':''}
           ${r.hits?r.hits+' 次命中':''}${delta(r)}<time>${locationLabel(r)}</time></button>
           <button class="act-jump act-peek" data-peek="${r.key}">预览</button></div>`).join('')
     }
