@@ -87,14 +87,17 @@ async function resumeLog(file, id, cursor) {
   return { ...saved, hash }
 }
 
-async function scan(files, id, filesOnly, signal, cursor) {
+async function scan(files, id, filesOnly, signal, cursor, corrections) {
   const resumable = cursor && files.length === 1 && !files[0].endsWith('.zst')
   const saved = resumable ? await resumeLog(files[0], id, cursor) : null
   if (cursor && !resumable) cursor.state = null
-  let {requests = [], turns = [], snapshots = [], seen = new Set(), context = new Context(),
-    model, limit, base, skipped = 0, lastTotal, hasRecords = false, compressed = false,
+  let {requests = [], turns = [], snapshots = [], seen = new Map(), context = new Context(),
+    model, limit, base, skipped = 0, lastTotal, compressed = false,
+    directTurns = new Set(), anonymousTurns = new Set(),
     effort, provider, tracks = [], results = new Map(), skillNames = new Set(), plans = new Map()} = saved || {}
   let turn = turns.at(-1), before, pending
+  const replacements = corrections?.replacements || saved?.replacements || new Map()
+  let rescan = false
   let events = []
   function indexResults(pieces, start, end) {
     for (let i = start; i < end; i++) {
@@ -154,11 +157,8 @@ async function scan(files, id, filesOnly, signal, cursor) {
     before = null
   }
 
-  function record(p, time, source) {
-    const usage = normalizeUsage(p.usage)
-    if (!usage || (p.response_id && seen.has(p.response_id))) return
-    if (source === 'usage') hasRecords = true
-    if (p.response_id) seen.add(p.response_id)
+  function record(p, time, source, response, usage) {
+    if (response) seen.set(response,source)
     if (!turn || (p.turn_id && turn.id !== p.turn_id)) begin(p.turn_id)
     const position = { index: requests.length, turn: turn.n, seq: ++turn.count, time }
     if (filesOnly) {
@@ -300,9 +300,23 @@ async function scan(files, id, filesOnly, signal, cursor) {
         model = p.model || model
         effort = p.effort || effort
       } else if (type === 'token_usage_record' && (!p.thread_id || p.thread_id === id)) {
+        const response = p.response_id || p.info?.response_id
+        const usage = normalizeUsage(p.usage)
+        if (!usage) continue
+        const key = p.turn_id || turn?.id || ''
+        directTurns.add(key)
+        // 极少数旧日志先写快照再补发直接用量。保留快照所在步，按直接值重建归因和计时。
+        if (anonymousTurns.has(key)) rescan = true
+        if (response && seen.has(response)) {
+          if (seen.get(response) === 'count' && !replacements.has(response)) {
+            replacements.set(response,p)
+            rescan = true
+          }
+          continue
+        }
         if (pending) finish()
         events.push(event)
-        record(p, timestamp, 'usage')
+        record(p, timestamp, 'usage', response, usage)
       } else if (type === 'event_msg') {
         if (p.type === 'task_started') {
           finish()
@@ -321,8 +335,17 @@ async function scan(files, id, filesOnly, signal, cursor) {
           limit = info.model_context_window || limit
           const total = normalizeUsage(info.total_token_usage ?? info.totalTokenUsage)?.total
           const usage = info.last_token_usage ?? info.lastTokenUsage
-          if (!hasRecords && before && usage && (total == null || total !== lastTotal)) {
-            record({ usage }, timestamp, 'count')
+          const response = p.response_id || info.response_id
+          const key = p.turn_id || turn?.id || ''
+          const eligible = response ? !seen.has(response) :
+            !directTurns.has(key) && !corrections?.directTurns.has(key)
+          if (!pending && before && eligible && usage && (total == null || total !== lastTotal)) {
+            const direct = replacements.get(response)
+            const values = normalizeUsage(direct?.usage ?? usage)
+            if (values) {
+              record(direct || p, timestamp, direct ? 'usage' : 'count', response, values)
+              if (!response) anonymousTurns.add(key)
+            }
           }
           lastTotal = total
           // 执行证据通常在用量记录之后、token_count 之前到达。
@@ -334,6 +357,9 @@ async function scan(files, id, filesOnly, signal, cursor) {
       }
     }
   }
+  if (rescan && !corrections) {
+    return scan(files,id,filesOnly,signal,cursor,{directTurns,replacements})
+  }
   // 只有用量和工具事件均已结算的完整行才能续读。半行和未完成的请求留给下次全量扫描。
   if (resumable && terminated && !pending && !before && !events.length) {
     // 保持旧版返回值不可变。续读只会追加当前轨道，旧轨道和片段内容继续共享。
@@ -344,7 +370,8 @@ async function scan(files, id, filesOnly, signal, cursor) {
     cursor.state = {
       file:files[0], id, end, hash:hash.digest('hex'), ordinal, inherited, created,
       requests, turns:turns.map(t => ({...t})), snapshots:nextSnapshots, seen, context:next,
-      model, limit, base, skipped, lastTotal, hasRecords, compressed, effort, provider,
+      model, limit, base, skipped, lastTotal, directTurns, anonymousTurns, replacements,
+      compressed, effort, provider,
       tracks:nextTracks, results:new Map(results), skillNames, plans
     }
   }

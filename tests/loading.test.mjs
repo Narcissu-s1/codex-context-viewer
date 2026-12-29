@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { analyze } from '../plugins/context-lens/analyze.mjs'
+import { analyze, analyzeFiles } from '../plugins/context-lens/analyze.mjs'
 import { browse } from '../plugins/context-lens/context.mjs'
 
 const id = '00000000-0000-7000-8000-000000000001'
@@ -43,6 +43,40 @@ test('单文件追加复用已核对的前缀，旧请求保持不变，跨轮�
     assert.deepEqual(result,await analyze([file],id))
     assert.deepEqual(old,frozen)
   }
+})
+
+test('独立响应补录保留文件归属，追加直接记录修正原步骤但不改变旧快照', async t => {
+  const {file}=fixture(t)
+  const cursor={}
+  const read=()=>analyze([file],id,cursor)
+  await read()
+  const call=line('response_item',{type:'function_call',name:'shell_command',call_id:'read',arguments:'{"command":"cat notes.md"}'})
+  const count=event('token_count',{info:{response_id:'b',last_token_usage:{input_tokens:12,output_tokens:4},
+    total_token_usage:{total_tokens:426}}})
+  appendFileSync(file,call+count+count+event('task_complete'))
+  const old=await read()
+  assert.equal(old.requests.length,2)
+  assert.equal(old.requests[1].total,16)
+  assert.equal(old.requests[1].files[0].path,'notes.md')
+  assert.deepEqual(old,await analyze([file],id))
+  assert.equal((await analyzeFiles([file],id)).files.find(f=>f.path==='notes.md').index,1)
+  const frozen=structuredClone(old)
+  appendFileSync(file,usage('b')+event('task_complete'))
+  const corrected=await read()
+  assert.deepEqual(corrected.requests.map(r=>[r.seq,r.total,r.source]),[[1,410,'usage'],[2,410,'usage']])
+  assert.equal(corrected.requests[1].files[0].path,'notes.md')
+  assert.deepEqual(corrected,await analyze([file],id))
+  assert.deepEqual(old,frozen)
+})
+
+test('无响应 ID 的旧快照只在含逐请求用量的同一轮被排除',async t=>{
+  const {file}=fixture(t)
+  const reply=line('response_item',{type:'message',role:'assistant',content:[{type:'output_text',text:'旧版'}]})
+  const old=reply+event('token_count',{info:{last_token_usage:{input_tokens:7,output_tokens:2}}})
+  writeFileSync(file,first+old+event('task_complete')+event('task_started',{turn_id:'b'})+old+
+    event('task_complete')+event('task_started',{turn_id:'c'})+old+usage('c1')+event('task_complete'))
+  const {requests}=await analyze([file],id)
+  assert.deepEqual(requests.map(r=>[r.turn,r.total]),[[1,410],[2,9],[3,410]])
 })
 
 test('前缀重写、截断、半行和未结算用量不误用旧状态', async t => {

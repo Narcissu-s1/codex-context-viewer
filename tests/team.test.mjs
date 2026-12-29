@@ -167,11 +167,15 @@ test('响应 ID 识别混合格式补录，嵌套分项和驼峰字段可用',as
   mirrored.payload.response_id='a'
   const extra=legacy(3,null,{inputTokens:12,outputTokens:4,cachedInputTokens:3,reasoningOutputTokens:1})
   extra.payload.response_id='b'
-  add('root',[meta('root'),start(0,'t'),direct(1,'a',{input_tokens:10,output_tokens:5,
-    input_tokens_details:{cached_tokens:4},output_tokens_details:{reasoning_tokens:2}}),mirrored,extra,end(4)])
+  const reply = s=>event(s,'response_item',{type:'message',role:'assistant',content:[{type:'output_text',text:'ok'}]})
+  const file=add('root',[meta('root'),start(0,'t'),reply(1),direct(1,'a',{input_tokens:10,output_tokens:5,
+    input_tokens_details:{cached_tokens:4},output_tokens_details:{reasoning_tokens:2}}),mirrored,mirrored,reply(3),extra,end(4)])
   const g=await read()
   assert.deepEqual(g.usage,{input:22,output:9,cached:7,uncached:15,reasoning:3,total:31,steps:2,partial:false})
   assert.equal(g.nodes[0].incomplete,0)
+  const {requests}=await analyze([file],'root')
+  assert.deepEqual(sumUsage(requests),g.usage)
+  assert.deepEqual(requests.map(r=>[r.seq,r.total,r.source]),[[1,15,'usage'],[2,16,'count']])
 })
 
 test('重放旧累计事件不改变下一次差值，只有父 ID 的旧节点需要委派证据',async t=>{
