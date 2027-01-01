@@ -151,22 +151,30 @@ def main():
     head, published, commits = collect()
     local = run('git', 'rev-parse', 'HEAD')
     version = json.loads((PLUGIN / '.codex-plugin/plugin.json').read_text('utf8'))['version']
-    items, ignored = [], []
+    groups, ignored = {}, []
+    pending = 0
     for sha in dict.fromkeys([*commits, *RULES['reviews']]):
         result = review_of(sha) or classify(sha)
         if isinstance(result, str):
             ignored.append(f'- [{sha[:7]}]({URL}/commit/{sha}) · {result}')
-        else:
-            items.append((sha, result))
-    items.sort(key=lambda pair: pair[1]['status'])
-    pending = sum(row['status'] not in ('无需移植', '已对齐') for _, row in items)
+        elif result['status'] not in ('无需移植', '已对齐'):
+            # 复核内容完全相同时合并展示，仍按 SHA 独立追踪。
+            key = json.dumps(result, sort_keys=True, ensure_ascii=False)
+            if key not in groups:
+                groups[key] = (result, [])
+            groups[key][1].append(sha)
+            pending += 1
+    items = sorted(groups.values(), key=lambda pair: pair[0]['status'])
+    archive = f'https://github.com/Narcissu-s1/codex-context-viewer/blob/{RULES["archive"]}'
     upstream = f'[DSH Context {head[:7]}]({URL}/commit/{head})'
     if head != BASE:
         upstream = f'[DSH Context {BASE[:7]} 至 {head[:7]}]({URL}/compare/{BASE}...{head})'
     output = [
         '# DSH Context 功能对齐清单', '',
         f'对照 Codex Context viewer v{version}（`{local[:7]}`）与 {upstream}。',
-        '', f'新增 Release **{len(published)}** 个，基线后提交 **{len(commits)}** 个，待处理 **{pending}** 项，过滤 **{len(ignored)}** 条。',
+        '', f'新增发布 **{len(published)}** 个，新增提交 **{len(commits)}** 条，过滤 **{len(ignored)}** 条。'
+            f'待处理 **{len(items)}** 项，涉及 **{pending}** 条提交。',
+        '', f'[历史清单（{RULES["archive"]}）]({archive}/docs/feature-parity.md) · [历史判断和文件指纹]({archive}/scripts/parity.json)',
         '', '## 发布记录', ''
     ]
     if not published:
@@ -178,22 +186,24 @@ def main():
         output.append('')
         output.extend(['- ' + code(title) for title in dict.fromkeys(notes(item['body']))] or ['请查看原始发布说明。'])
         output.append('')
-    output.extend(['', '## 移植判断', '', '已核对的项目保留在下方，方便复查，不计入新增提交。', ''])
+    output.extend(['', '## 待处理事项', ''])
     if not items:
         output.append('没有需要核对的代码变更。')
-    for sha, row in items:
+    for row, shas in items:
         source = f'https://github.com/Narcissu-s1/codex-context-viewer/blob/{local}/plugins/context-lens'
         files = '、'.join(f'[{name}]({source}/{name})' for name in row['files'])
-        mark = 'x' if row['status'] in ('无需移植', '已对齐') else ' '
+        links = '、'.join(f'[{sha[:7]}]({URL}/commit/{sha})' for sha in shas)
         output.extend([f'### {row["status"]} · {row["title"]}', '',
-                       f'- [上游提交 {sha[:7]}]({URL}/commit/{sha}) · {files or "本地位置待定位"}',
+                       f'- **上游提交**　{links}',
+                       f'- **本地位置**　{files or "待定位"}',
                        '- **依据**　' + row['evidence'], '- **建议**　' + row['plan'],
-                       f'- [{mark}] **验收或复核**　' + row['accept'], ''])
+                       '- [ ] **验收或复核**　' + row['accept'], ''])
     if ignored:
         output.extend(['## 过滤记录', '', *ignored, ''])
-    output.append('清单按上游提交去重。待核对项的本地位置由路径匹配推测，需读差异后再做移植判断。')
+    if any(row['status'].startswith('待核对') for row, _ in items):
+        output.append('待核对项的本地位置由路径匹配推测，需读差异后再做移植判断。')
     tmp = REPORT.with_suffix('.md.tmp')
-    tmp.write_text('\n'.join(output) + '\n', encoding='utf8', newline='\n')
+    tmp.write_text('\n'.join(output).rstrip() + '\n', encoding='utf8', newline='\n')
     tmp.replace(REPORT)
     print(output[4])
 
