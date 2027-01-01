@@ -34,4 +34,14 @@ python -X utf8 scripts/parity.py
 
 只保留未完成的 `reviews` 和它们引用的文件指纹。基线前的待复核项会继续显示，归档条目不再因日常代码变动重新出现。重新运行脚本，核对待复核的提交集合。直接编辑生成的 Markdown 会在下次运行时被覆盖。
 
-本次从 [v1.14.0 的完整清单](https://github.com/Narcissu-s1/codex-context-viewer/blob/v1.14.0/docs/feature-parity.md) 归档 159 条已处理判断，保留 6 条待复核提交。起点为 DSH Context 主线 `af44b2e` 和正式版 `v0.103.0`。
+## v1.14.0 复核归档
+
+2027-01-01 以 DSH Context 主线 `af44b2e` 和正式版 `v0.103.0` 为起点。[原清单](https://github.com/Narcissu-s1/codex-context-viewer/blob/v1.14.0/docs/feature-parity.md)中 159 条已处理，其余 [6 条提交](https://github.com/Narcissu-s1/codex-context-viewer/blob/8f123f8d2657e69cf0f1d48883efd85060ce088d/docs/feature-parity.md) 按下表归档。
+
+| 上游提交 | 结论 | 核对结果 |
+|---|---|---|
+| `d21ae31` | 已有，按面板测试结果归档 | 事件和文件类别再次点击恢复全部。Enter 和空格切换后键盘焦点可见，文件搜索、排序、团队范围和成员选择保持。 |
+| `3220d76`、`54e0184`、`578b45b` | 已有，按面板测试结果归档 | 事件和文件筛选项的颜色过渡时间为 0，选中文字对比度至少 4.5∶1。380px 下八位计数换行且未溢出。 |
+| `7c6e770`、`15c5d38` | 当前日志不适用 | 上游从 [tools:sdk 声明](https://github.com/bowenliang123/dsh-context/blob/7c6e770fedc914341d57bee2bc5d817505086e35/src/shared/ptcSdk.ts#L56-L71) 解析并[计数](https://github.com/bowenliang123/dsh-context/blob/15c5d38c3e359af5185db8cf9bd25c0c8c85860a/src/client/components/browser.tsx#L289)。Codex 的 `additional_tools` 协议未规定内外层标识，抽查 4 个命名空间的 12 项定义也没有该标识。保留已记录的定义和实际派发数，等日志提供内层清单或逐项可见范围后再评估。 |
+
+Codex app-server 读取的 v1.14.0 面板 HTML 与安装版 MCP 返回内容一致。独立网页和模拟 MCP 宿主分别在深浅主题、380px 和 920px 下复测，8 组均通过。桌面控制接口未连接，未在 Codex 桌面侧栏内直接操作。
