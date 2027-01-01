@@ -1,8 +1,8 @@
 # DSH Context 功能对齐清单
 
-对照 Codex Context viewer v1.12.0（`561354a`）与 [DSH Context e0ab631 至 e2bcb39](https://github.com/bowenliang123/dsh-context/compare/e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f...e2bcb390af34a375c0e459e5aa499907748b6977)。
+对照 Codex Context viewer v1.14.0（`1c187dc`）与 [DSH Context e0ab631 至 af44b2e](https://github.com/bowenliang123/dsh-context/compare/e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f...af44b2e057c33d01b365f73f08bf7be78cdfab22)。
 
-新增 Release **9** 个，基线后提交 **155** 个，待处理 **4** 项，过滤 **23** 条。
+新增 Release **11** 个，基线后提交 **185** 个，待处理 **6** 项，过滤 **28** 条。
 
 ## 发布记录
 
@@ -118,6 +118,37 @@
 - <code>Clearer Chinese label for block counts</code>
 - <code>Faster test suite and parallel compat matrix</code>
 
+### [<code>v0.102.0</code>](https://github.com/bowenliang123/dsh-context/releases/tag/v0.102.0) · 正式版 · 2026-12-31
+
+- <code>Adapted to DSH 0.4.1&#x27;s `run_code`-only default mode — Context Browser now surfaces second-layer tools across its categories: Tool Schemas lists inner SDK tool definitions with source badges and per-category inner tool counts, results expand nested PTC tool calls, and collapsed browser/assistant rows and program blocks show linked inner tool chips.</code>
+- <code>Accurate tool source attribution from live registrations</code>
+- <code>Inner SDK prefetch retry</code>
+- <code>Fleet Timeline clarity — Hovering a minute column highlights it, valued agents are prioritized, and minute ledger rows are easier to read.</code>
+- <code>Context Browser: inner SDK tool definitions</code>
+- <code>Context Browser: inner tool counts and source badges</code>
+- <code>Context Browser: nested PTC tool calls in results</code>
+- <code>Collapsed rows and program blocks</code>
+- <code>Live tool attribution</code>
+- <code>Fleet Timeline minute hover</code>
+- <code>Valued agents first</code>
+- <code>Retry failed inner SDK prefetch</code>
+- <code>Zero line deltas for zero-write `apply_patch` refusals</code>
+- <code>Dark-mode card title dividers</code>
+- <code>Prompt code blocks</code>
+- <code>Cursor affordances</code>
+- <code>Simplified inner tool and PTC result views</code>
+- <code>data(recoms): add modelflare sponsor</code>
+
+### [<code>v0.103.0</code>](https://github.com/bowenliang123/dsh-context/releases/tag/v0.103.0) · 正式版 · 2026-12-31
+
+- <code>PTC-loaded skills now appear in the Context Browser — Skills loaded by inner `tools.skill` calls inside `run_code` programs show up in the Skills category with loaded badges, a tag naming the loading tool, and a Partial marker when only part of the skill instructions is present in the outer result.</code>
+- <code>New Fleet Agent Network default filter setting — Fleet · Default Agent Network Filter (All / Running, default All) in the Context settings card controls how the Fleet tab&#x27;s Agent Network filter starts; toggling the filter in the view still applies for the current view.</code>
+- <code>Fleet: default Agent Network filter setting</code>
+- <code>Watch artifacts: watcher PID header</code>
+- <code>Context Browser: show PTC-loaded skills</code>
+- <code>Settings: view default rows follow view order</code>
+- <code>Tests: offline recom stub</code>
+
 
 ## 移植判断
 
@@ -125,409 +156,535 @@
 
 ### 已对齐 · 团队文件活动汇总
 
-- [上游提交 5a80e44](https://github.com/bowenliang123/dsh-context/commit/5a80e44ec7248f1a118066d7a6e5a9908072def2) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)
+- [上游提交 5a80e44](https://github.com/bowenliang123/dsh-context/commit/5a80e44ec7248f1a118066d7a6e5a9908072def2) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)
 - **依据**　复用委派树，按工作目录和路径合并操作，跳过继承记录。选中历史步骤时按时间对齐其他线程。
 - **建议**　保留 Codex 日志适配和单会话入口。
 - [x] **验收或复核**　20 个线程共 1,255 条文件记录逐条核对请求索引及路径，模拟双线程检查合并与历史截断。
 
 ### 已对齐 · 按需加载团队文件活动
 
-- [上游提交 e734a85](https://github.com/bowenliang123/dsh-context/commit/e734a85599d38f1167fb95d61addd907f8799460) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)、[bridge.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/bridge.js)、[web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/web.mjs)
+- [上游提交 e734a85](https://github.com/bowenliang123/dsh-context/commit/e734a85599d38f1167fb95d61addd907f8799460) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)、[bridge.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/bridge.js)、[web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/web.mjs)
 - **依据**　可见时使用轻量提取，不分词。按线程版本复用结果，限制缓存并支持失败重试。网页支持中止，内嵌面板停止后续派发并忽略过期响应。
 - **建议**　保留 Codex 日志适配和单会话入口。
 - [x] **验收或复核**　模拟 19 个子线程中一个读取失败，重试仅增加一次文件查询，所有线程恢复。
 
 ### 已对齐 · 侧栏文件预览（历史日志适配）
 
-- [上游提交 cf1122e](https://github.com/bowenliang123/dsh-context/commit/cf1122eacfb420c0bcb62452fa4734b59e44b35d) · [panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)、[panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.css)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/mcp.mjs)
+- [上游提交 cf1122e](https://github.com/bowenliang123/dsh-context/commit/cf1122eacfb420c0bcb62452fa4734b59e44b35d) · [panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
 - **依据**　在面板内展示当时的命令返回或补丁，保留来源请求跳转。不打开磁盘当前版本。
 - **建议**　保留 Codex 日志适配和单会话入口。
 - [x] **验收或复核**　网页与 380px 深色内嵌测试均可打开预览，文件列表和会话概览不携带预览正文。
 
 ### 已对齐 · 历史详情版本隔离
 
-- [上游提交 70e5ca1](https://github.com/bowenliang123/dsh-context/commit/70e5ca1a534f3dd4c60008463d04016e198b6b81) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 70e5ca1](https://github.com/bowenliang123/dsh-context/commit/70e5ca1a534f3dd4c60008463d04016e198b6b81) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　命中旧快照时读取原记录，淘汰后核对版本。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　历史测试覆盖原路径改写、缓存淘汰和子线程追加。
 
 ### 已对齐 · 文件操作的 Agent 归属和筛选
 
-- [上游提交 9959af4](https://github.com/bowenliang123/dsh-context/commit/9959af418f178a66325cba70a6338288fb995276) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.css)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)
+- [上游提交 9959af4](https://github.com/bowenliang123/dsh-context/commit/9959af418f178a66325cba70a6338288fb995276) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.css)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)
 - **依据**　提供 Agent 搜索、多选、来源标签和跨会话请求定位。
 - **建议**　保留 Codex 日志适配和单会话入口。
 - [x] **验收或复核**　380px 真实会话筛选子线程后，成功跳到来源请求及下一步工具返回。
 
 ### 已对齐 · 步骤详情与计时
 
-- [上游提交 6dfda3d](https://github.com/bowenliang123/dsh-context/commit/6dfda3d98511fcfca81f0caafdddb1fc08f90b1f) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[stats.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.mjs)
+- [上游提交 6dfda3d](https://github.com/bowenliang123/dsh-context/commit/6dfda3d98511fcfca81f0caafdddb1fc08f90b1f) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[stats.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.mjs)
 - **依据**　保留输入、输出、缓存、速度与变化值。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　核对单步耗时、零值和未知值。
 
 ### 已对齐 · 按成员展开输入增量
 
-- [上游提交 78a650f](https://github.com/bowenliang123/dsh-context/commit/78a650f5684045019a726af73843d3404020e42d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse-model.mjs)
+- [上游提交 78a650f](https://github.com/bowenliang123/dsh-context/commit/78a650f5684045019a726af73843d3404020e42d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse-model.mjs)
 - **依据**　按节点独立取正差，其他成员轨可展开。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 样本中分层与合并轨一致，累计用量仍在团队统计中查看。
 
 ### 已对齐 · 团队时间与标题
 
-- [上游提交 c2fa5d7](https://github.com/bowenliang123/dsh-context/commit/c2fa5d7679f3ff112456369a28245f9e6ce80c22) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 c2fa5d7](https://github.com/bowenliang123/dsh-context/commit/c2fa5d7679f3ff112456369a28245f9e6ce80c22) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　活跃时间取并集，自然时间保留空档。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　覆盖并发重叠、跨轮间隙与单节点。
 
 ### 已对齐 · 团队时间线边界与对齐
 
-- [上游提交 dd208a7](https://github.com/bowenliang123/dsh-context/commit/dd208a7a14b259aa148349e43a916dc519a9502c) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team.css)
+- [上游提交 dd208a7](https://github.com/bowenliang123/dsh-context/commit/dd208a7a14b259aa148349e43a916dc519a9502c) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
 - **依据**　保留本地网格结构及独立、统一两种刻度。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 在 380 和 920px 验证首尾格与双轨零线，边界误差 0px。
 
 ### 已对齐 · 团队刷新与按需读取
 
-- [上游提交 bf6546f](https://github.com/bowenliang123/dsh-context/commit/bf6546f63d16e023ce2747e5883afc4cd996086d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)
+- [上游提交 bf6546f](https://github.com/bowenliang123/dsh-context/commit/bf6546f63d16e023ce2747e5883afc4cd996086d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)
 - **依据**　前端合并请求，按成员读取，刷新失败时保留旧图。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　核对版本变化、失败重试及旧图保留。
 
 ### 已对齐 · 团队时间与标题
 
-- [上游提交 09d8c94](https://github.com/bowenliang123/dsh-context/commit/09d8c945a3497e97f6f6d55c7f7807cd6c6159f2) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 09d8c94](https://github.com/bowenliang123/dsh-context/commit/09d8c945a3497e97f6f6d55c7f7807cd6c6159f2) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　活跃时间取并集，自然时间保留空档。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　覆盖并发重叠、跨轮间隙与单节点。
 
 ### 已对齐 · 计划里程碑
 
-- [上游提交 ce52298](https://github.com/bowenliang123/dsh-context/commit/ce522983b690117e1698e4686d0caaeee4517d9e) · [analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 ce52298](https://github.com/bowenliang123/dsh-context/commit/ce522983b690117e1698e4686d0caaeee4517d9e) · [analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　按确认成功的计划更新生成里程碑。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　失败、重放及未确认记录不重复计入。
 
 ### 已对齐 · 团队时间与标题
 
-- [上游提交 2178c51](https://github.com/bowenliang123/dsh-context/commit/2178c5169fd07ffbee0c94eb6720d986b7ce1a32) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 2178c51](https://github.com/bowenliang123/dsh-context/commit/2178c5169fd07ffbee0c94eb6720d986b7ce1a32) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　活跃时间取并集，自然时间保留空档。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　覆盖并发重叠、跨轮间隙与单节点。
 
 ### 已对齐 · 团队时间与标题
 
-- [上游提交 7254fc8](https://github.com/bowenliang123/dsh-context/commit/7254fc802cf3de746c86c632b11cea7c65326a98) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 7254fc8](https://github.com/bowenliang123/dsh-context/commit/7254fc802cf3de746c86c632b11cea7c65326a98) · [pulse-model.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse-model.mjs)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　活跃时间取并集，自然时间保留空档。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　覆盖并发重叠、跨轮间隙与单节点。
 
 ### 已对齐 · 团队时间线边界与对齐
 
-- [上游提交 36ebce0](https://github.com/bowenliang123/dsh-context/commit/36ebce0541aea2bd9e1d4ba55b1e9fc1570704fe) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team.css)
+- [上游提交 36ebce0](https://github.com/bowenliang123/dsh-context/commit/36ebce0541aea2bd9e1d4ba55b1e9fc1570704fe) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
 - **依据**　保留本地网格结构及独立、统一两种刻度。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 在 380 和 920px 验证首尾格与双轨零线，边界误差 0px。
 
 ### 已对齐 · 团队时间线边界与对齐
 
-- [上游提交 14f89c1](https://github.com/bowenliang123/dsh-context/commit/14f89c118745721c7c22679a4314091b6cabf064) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team.css)
+- [上游提交 14f89c1](https://github.com/bowenliang123/dsh-context/commit/14f89c118745721c7c22679a4314091b6cabf064) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
 - **依据**　保留本地网格结构及独立、统一两种刻度。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 在 380 和 920px 验证首尾格与双轨零线，边界误差 0px。
 
 ### 已对齐 · 历史详情版本隔离
 
-- [上游提交 911c626](https://github.com/bowenliang123/dsh-context/commit/911c626ab35ac4812eb696d57bafe280da452cbf) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 911c626](https://github.com/bowenliang123/dsh-context/commit/911c626ab35ac4812eb696d57bafe280da452cbf) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　命中旧快照时读取原记录，淘汰后核对版本。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　历史测试覆盖原路径改写、缓存淘汰和子线程追加。
 
 ### 已对齐 · 同版本并发读取
 
-- [上游提交 78f3f8d](https://github.com/bowenliang123/dsh-context/commit/78f3f8d76d41fe349d21eaa41bfb25c3416ed68d) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 78f3f8d](https://github.com/bowenliang123/dsh-context/commit/78f3f8d76d41fe349d21eaa41bfb25c3416ed68d) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　03f9491 按包含会话 ID 的版本合并在途分析，完成后仅缓存当前会话。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　A/B/A 下普通、ZST 和多文件三类样本中，A 的每个文件都只扫描一次。
 
 ### 已对齐 · 团队时间线边界与对齐
 
-- [上游提交 2386b0b](https://github.com/bowenliang123/dsh-context/commit/2386b0bcaaa935119f6648465b76264fe5bff7e2) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team.css)
+- [上游提交 2386b0b](https://github.com/bowenliang123/dsh-context/commit/2386b0bcaaa935119f6648465b76264fe5bff7e2) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
 - **依据**　保留本地网格结构及独立、统一两种刻度。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 在 380 和 920px 验证首尾格与双轨零线，边界误差 0px。
 
 ### 已对齐 · 团队事件双向定位
 
-- [上游提交 59aafe0](https://github.com/bowenliang123/dsh-context/commit/59aafe04afe77eb7ac0f340decf46e56b42fe056) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 59aafe0](https://github.com/bowenliang123/dsh-context/commit/59aafe04afe77eb7ac0f340decf46e56b42fe056) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　委派、回报和完成分开记录，时间线可固定事件并联动成员。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　重放去重，单独的完成记录不推断为回报。
 
 ### 已对齐 · Skill 浏览和证据
 
-- [上游提交 9ff6016](https://github.com/bowenliang123/dsh-context/commit/9ff601609a93d9446acae7915a5df1efa21b8738) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 9ff6016](https://github.com/bowenliang123/dsh-context/commit/9ff601609a93d9446acae7915a5df1efa21b8738) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　保留搜索、原文、来源及命中统计。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　按来源筛选并核对旧请求快照。
 
 ### 已对齐 · Skill 来源及历史正文定位
 
-- [上游提交 3085c96](https://github.com/bowenliang123/dsh-context/commit/3085c963c1c0cd3dcb352345189a9198535c183d) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 3085c96](https://github.com/bowenliang123/dsh-context/commit/3085c963c1c0cd3dcb352345189a9198535c183d) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　按提供方和证据区分目录，正文来自历史输入。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　同名不同来源可区分，未来读取不改写旧请求。
 
 ### 已对齐 · Skill 浏览和证据
 
-- [上游提交 fab8472](https://github.com/bowenliang123/dsh-context/commit/fab8472a180b74ba81d8a7265ba2d2c9d8f4dac1) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 fab8472](https://github.com/bowenliang123/dsh-context/commit/fab8472a180b74ba81d8a7265ba2d2c9d8f4dac1) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　保留搜索、原文、来源及命中统计。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　按来源筛选并核对旧请求快照。
 
 ### 已对齐 · Skill 来源及历史正文定位
 
-- [上游提交 4f6b150](https://github.com/bowenliang123/dsh-context/commit/4f6b1506cf3e7f483e33210f3fa34cd4e7cadf29) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 4f6b150](https://github.com/bowenliang123/dsh-context/commit/4f6b1506cf3e7f483e33210f3fa34cd4e7cadf29) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　按提供方和证据区分目录，正文来自历史输入。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　同名不同来源可区分，未来读取不改写旧请求。
 
 ### 已对齐 · 派发与工具归属
 
-- [上游提交 425492e](https://github.com/bowenliang123/dsh-context/commit/425492e3dc22b5b805b3aff04f7ae0940f6181c6) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/calls.mjs)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)
+- [上游提交 425492e](https://github.com/bowenliang123/dsh-context/commit/425492e3dc22b5b805b3aff04f7ae0940f6181c6) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)
 - **依据**　按调用 ID 结算，分别记录应用、插件及 MCP 来源。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　同名不同 ID 分开，同一次派发的不同来源不叠加。
 
 ### 已对齐 · 派发与工具归属
 
-- [上游提交 bcf32fb](https://github.com/bowenliang123/dsh-context/commit/bcf32fbd2d78bd032a6f478d254b8b2e42adec77) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/calls.mjs)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)
+- [上游提交 bcf32fb](https://github.com/bowenliang123/dsh-context/commit/bcf32fbd2d78bd032a6f478d254b8b2e42adec77) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)
 - **依据**　按调用 ID 结算，分别记录应用、插件及 MCP 来源。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　同名不同 ID 分开，同一次派发的不同来源不叠加。
 
 ### 已对齐 · Skill 浏览和证据
 
-- [上游提交 00e1cf6](https://github.com/bowenliang123/dsh-context/commit/00e1cf610a680857c9a0e561a04338500b024d32) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 00e1cf6](https://github.com/bowenliang123/dsh-context/commit/00e1cf610a680857c9a0e561a04338500b024d32) · [skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　保留搜索、原文、来源及命中统计。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　按来源筛选并核对旧请求快照。
 
 ### 已对齐 · 团队时间线边界与对齐
 
-- [上游提交 d6a29c8](https://github.com/bowenliang123/dsh-context/commit/d6a29c8cf17e00ed1080615f15de50a980007c1d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team.css)
+- [上游提交 d6a29c8](https://github.com/bowenliang123/dsh-context/commit/d6a29c8cf17e00ed1080615f15de50a980007c1d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
 - **依据**　保留本地网格结构及独立、统一两种刻度。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R1 在 380 和 920px 验证首尾格与双轨零线，边界误差 0px。
 
 ### 已对齐 · 统计悬停层次
 
-- [上游提交 0fe6a5b](https://github.com/bowenliang123/dsh-context/commit/0fe6a5b144871cd0c8d2746adac7014610f6e7d4) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)、[stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.css)
+- [上游提交 0fe6a5b](https://github.com/bowenliang123/dsh-context/commit/0fe6a5b144871cd0c8d2746adac7014610f6e7d4) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)、[stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.css)
 - **依据**　直接指向与跨卡关联的项目分别着色。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　检查工具、思考与回复的联动及移焦清除。
 
 ### 已对齐 · 团队刷新与按需读取
 
-- [上游提交 6e58650](https://github.com/bowenliang123/dsh-context/commit/6e5865031f45998d5abc8847481e444757a8ee3d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)
+- [上游提交 6e58650](https://github.com/bowenliang123/dsh-context/commit/6e5865031f45998d5abc8847481e444757a8ee3d) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)
 - **依据**　前端合并请求，按成员读取，刷新失败时保留旧图。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　核对版本变化、失败重试及旧图保留。
 
 ### 已对齐 · 团队事件双向定位
 
-- [上游提交 3205be0](https://github.com/bowenliang123/dsh-context/commit/3205be040426f1434f0278dcb5c5b07e63408795) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 3205be0](https://github.com/bowenliang123/dsh-context/commit/3205be040426f1434f0278dcb5c5b07e63408795) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　委派、回报和完成分开记录，时间线可固定事件并联动成员。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　重放去重，单独的完成记录不推断为回报。
 
 ### 已对齐 · 异常正文按块隔离
 
-- [上游提交 1ae0f30](https://github.com/bowenliang123/dsh-context/commit/1ae0f3035cc78a1bcbf79786955c61e034312aad) · [context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/context.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 1ae0f30](https://github.com/bowenliang123/dsh-context/commit/1ae0f3035cc78a1bcbf79786955c61e034312aad) · [context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　无法解析的内容保留原位置，分词跳过未知文本。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　异常块前后文本与图片仍可查看，用量不变。
 
 ### 已对齐 · 未归因颜色与色带动画
 
-- [上游提交 9101aa7](https://github.com/bowenliang123/dsh-context/commit/9101aa7d0bdef217dbb8012b378d7aaf17423de1) · [stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.css)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)
+- [上游提交 9101aa7](https://github.com/bowenliang123/dsh-context/commit/9101aa7d0bdef217dbb8012b378d7aaf17423de1) · [stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.css)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)
 - **依据**　已有未归因颜色及减少动画处理。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　检查未归因段和减少动画模式。
 
 ### 已对齐 · 工作区路径与预览
 
-- [上游提交 5f17324](https://github.com/bowenliang123/dsh-context/commit/5f17324d699211fcb995c0b85a45f41010921d69) · [activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 5f17324](https://github.com/bowenliang123/dsh-context/commit/5f17324d699211fcb995c0b85a45f41010921d69) · [activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　按工作目录解析路径，历史内容从日志获取。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　同名不同工作区区分，子会话追加时核对版本。
 
 ### 已对齐 · 团队事件双向定位
 
-- [上游提交 17f51c7](https://github.com/bowenliang123/dsh-context/commit/17f51c78345d02b5a87d9e778cd28877d7f52136) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 17f51c7](https://github.com/bowenliang123/dsh-context/commit/17f51c78345d02b5a87d9e778cd28877d7f52136) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　委派、回报和完成分开记录，时间线可固定事件并联动成员。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　重放去重，单独的完成记录不推断为回报。
 
 ### 已对齐 · 同一步的多项事件
 
-- [上游提交 ad98221](https://github.com/bowenliang123/dsh-context/commit/ad98221b46ab34e4b907e744c9a8916ac0d7b54d) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 ad98221](https://github.com/bowenliang123/dsh-context/commit/ad98221b46ab34e4b907e744c9a8916ac0d7b54d) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　按事件类型预览，支持展开及跳转到原步。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　检查多项注入、压缩并存及超过四项的提示。
 
 ### 已对齐 · 逐步 DNA 增量
 
-- [上游提交 0eae118](https://github.com/bowenliang123/dsh-context/commit/0eae1186a2ed5f67d43d7e82e5974541eab192ef) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 0eae118](https://github.com/bowenliang123/dsh-context/commit/0eae1186a2ed5f67d43d7e82e5974541eab192ef) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　同一轨道按加入顺序绘制新增片段，边界不可靠时显示净差。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　A/B/A 保留顺序，压缩换轨不产生虚假增量。
 
 ### 已对齐 · 逐步 DNA 增量
 
-- [上游提交 f88ce4a](https://github.com/bowenliang123/dsh-context/commit/f88ce4ad227dd5ba1505f3c500177a534e8b88e4) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 f88ce4a](https://github.com/bowenliang123/dsh-context/commit/f88ce4ad227dd5ba1505f3c500177a534e8b88e4) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　同一轨道按加入顺序绘制新增片段，边界不可靠时显示净差。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　A/B/A 保留顺序，压缩换轨不产生虚假增量。
 
 ### 已对齐 · 单会话与团队用量校验
 
-- [上游提交 04d414a](https://github.com/bowenliang123/dsh-context/commit/04d414a1e8902aeb137e67e58cdc3d6e10ab8380) · [team-metrics.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/team-metrics.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)
+- [上游提交 04d414a](https://github.com/bowenliang123/dsh-context/commit/04d414a1e8902aeb137e67e58cdc3d6e10ab8380) · [team-metrics.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team-metrics.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)
 - **依据**　两条路径共用字段校验。595da8f 补齐不同响应 ID 的旧格式记录。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　越界分项按未知处理。混合样本两处均为 2 步、31 Token，镜像不重复。
 
 ### 已对齐 · 提示词估值与增删状态
 
-- [上游提交 3bca515](https://github.com/bowenliang123/dsh-context/commit/3bca5159c52a3f17010bfb8c08845a538be9560b) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 3bca515](https://github.com/bowenliang123/dsh-context/commit/3bca5159c52a3f17010bfb8c08845a538be9560b) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　在比对时保留 Token 估值、增加和移除标记。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　切换分块和搜索时增删高亮优先。
 
 ### 已对齐 · 系统提示词长段落与搜索
 
-- [上游提交 cc935e2](https://github.com/bowenliang123/dsh-context/commit/cc935e2ce2531925d8491cbb6777cbd5923785d2) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.css)
+- [上游提交 cc935e2](https://github.com/bowenliang123/dsh-context/commit/cc935e2ce2531925d8491cbb6777cbd5923785d2) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)
 - **依据**　外层统一滚动，工具栏和分块标题保留可见范围。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R4 验证 60 行代码、搜索、平铺与分块、原文与 Markdown 切换。
 
 ### 已对齐 · 系统分块与分类占比
 
-- [上游提交 d4981ad](https://github.com/bowenliang123/dsh-context/commit/d4981addbf7e8bd6ac6d56ae296a6ab34ea0d718) · [browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.css)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 d4981ad](https://github.com/bowenliang123/dsh-context/commit/d4981addbf7e8bd6ac6d56ae296a6ab34ea0d718) · [browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　51f98f1 按筛选后可见段交替着色，分类百分比使用正文色。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　只命中第 1、3 段时底色交替，定位和增删高亮保留。
 
 ### 已对齐 · 系统分块与分类占比
 
-- [上游提交 55edfea](https://github.com/bowenliang123/dsh-context/commit/55edfea196b1021d1e2b796899f0ebb8bc435c03) · [browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.css)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)
+- [上游提交 55edfea](https://github.com/bowenliang123/dsh-context/commit/55edfea196b1021d1e2b796899f0ebb8bc435c03) · [browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
 - **依据**　51f98f1 按筛选后可见段交替着色，分类百分比使用正文色。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　只命中第 1、3 段时底色交替，定位和增删高亮保留。
 
 ### 已对齐 · 步骤详情与计时
 
-- [上游提交 eba964f](https://github.com/bowenliang123/dsh-context/commit/eba964fdbdf74e859bb5c2937d589da563a916ce) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[stats.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.mjs)
+- [上游提交 eba964f](https://github.com/bowenliang123/dsh-context/commit/eba964fdbdf74e859bb5c2937d589da563a916ce) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[stats.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.mjs)
 - **依据**　保留输入、输出、缓存、速度与变化值。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　核对单步耗时、零值和未知值。
 
 ### 已对齐 · 输出速度术语
 
-- [上游提交 3b3b6ec](https://github.com/bowenliang123/dsh-context/commit/3b3b6ecc19c50dba4f4ff8fc580d9d01b34ab428) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)、[index.html](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/index.html)
+- [上游提交 3b3b6ec](https://github.com/bowenliang123/dsh-context/commit/3b3b6ecc19c50dba4f4ff8fc580d9d01b34ab428) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)、[index.html](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/index.html)
 - **依据**　区分输出速度与平均输出速度，保留含等待时间的说明。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　无有效时长时不产生虚假速度。
 
 ### 已对齐 · 团队事件双向定位
 
-- [上游提交 67ff9d5](https://github.com/bowenliang123/dsh-context/commit/67ff9d557281bacd714b53196b7038b97faaa0de) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/pulse.js)
+- [上游提交 67ff9d5](https://github.com/bowenliang123/dsh-context/commit/67ff9d557281bacd714b53196b7038b97faaa0de) · [network.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.mjs)、[network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)
 - **依据**　委派、回报和完成分开记录，时间线可固定事件并联动成员。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　重放去重，单独的完成记录不推断为回报。
 
 ### 已对齐 · 未归因颜色与色带动画
 
-- [上游提交 96587ce](https://github.com/bowenliang123/dsh-context/commit/96587cecbe89cecd9e4cbe08fd8cb07f775467a4) · [stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.css)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)
+- [上游提交 96587ce](https://github.com/bowenliang123/dsh-context/commit/96587cecbe89cecd9e4cbe08fd8cb07f775467a4) · [stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.css)、[stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)
 - **依据**　已有未归因颜色及减少动画处理。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　检查未归因段和减少动画模式。
 
 ### 已对齐 · 空白区域清除联动
 
-- [上游提交 9b42b2c](https://github.com/bowenliang123/dsh-context/commit/9b42b2cd62ccdf2e2569fe532420f858313e805b) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)
+- [上游提交 9b42b2c](https://github.com/bowenliang123/dsh-context/commit/9b42b2cd62ccdf2e2569fe532420f858313e805b) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)
 - **依据**　指针离开命中区域或焦点移出时清除统计高亮。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R5 已验证图例行间、圆心、色带及键盘移焦，固定步骤保持。
 
 ### 已对齐 · 程序内派发的文件操作
 
-- [上游提交 357e7c8](https://github.com/bowenliang123/dsh-context/commit/357e7c86c1b5e0f535b5510dcda69310d8cd1849) · [activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.mjs)
+- [上游提交 357e7c8](https://github.com/bowenliang123/dsh-context/commit/357e7c86c1b5e0f535b5510dcda69310d8cd1849) · [activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)
 - **依据**　抽查的 Codex 执行项无 DSH 的 meta，沿用结构化命令与输出命中证据。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　直接与程序内读取和搜索的路径、命中数一致。精确读取窗口无来源，不推断。
 
 ### 已对齐 · 补丁文件活动与历史预览
 
-- [上游提交 c90b1a1](https://github.com/bowenliang123/dsh-context/commit/c90b1a152ffe8311617a859d6fc32a1021f379e9) · [patch.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/patch.mjs)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.mjs)、[activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/analyze.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 c90b1a1](https://github.com/bowenliang123/dsh-context/commit/c90b1a152ffe8311617a859d6fc32a1021f379e9) · [patch.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/patch.mjs)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)、[activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　758ad44 优先使用结构化文件变更，按调用 ID 补齐迟到结果。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　多文件、移动、部分完成、失败、重放、跨步骤和续读测试通过。
 
+### 已对齐 · 普通标题光标
+
+- [上游提交 7279a58](https://github.com/bowenliang123/dsh-context/commit/7279a58327f0f489fba1b922ae09d3f2445bbb7b) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)
+- **依据**　普通卡片标题使用默认箭头，可操作按钮及禁用态沿用各自样式。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　检查标题、按钮和不可用项。
+
+### 已对齐 · 程序参数与返回中的实际派发
+
+- [上游提交 361c25f](https://github.com/bowenliang123/dsh-context/commit/361c25f22f32d68aa180c596c816219a35cc44a3) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[media.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/media.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
+- **依据**　按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。
+
+### 已对齐 · 程序参数与返回中的实际派发
+
+- [上游提交 6357083](https://github.com/bowenliang123/dsh-context/commit/6357083355d56114324563e2caed621e74249633) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[media.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/media.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
+- **依据**　按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。
+
+### 已对齐 · 程序参数与返回中的实际派发
+
+- [上游提交 8a176cd](https://github.com/bowenliang123/dsh-context/commit/8a176cdf30187de3016378d8640fdb34c282b1a4) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[media.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/media.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
+- **依据**　按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。
+
+### 已对齐 · 程序参数与返回中的实际派发
+
+- [上游提交 0e83345](https://github.com/bowenliang123/dsh-context/commit/0e833454406ed39e591ac6602e4114b8cabb1037) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[media.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/media.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
+- **依据**　按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。
+
+### 已对齐 · 程序参数与返回中的实际派发
+
+- [上游提交 f73c774](https://github.com/bowenliang123/dsh-context/commit/f73c774a1a8712b912a0bb04a40a8ab04e4156b5) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[media.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/media.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
+- **依据**　按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。
+
+### 已对齐 · 深色主题卡片分隔线
+
+- [上游提交 491eb0f](https://github.com/bowenliang123/dsh-context/commit/491eb0f8fcfedf1e504bfd32c27aa66450f17677) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)
+- **依据**　通用卡片标题已有主题分隔线。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　深色主题下检查标题与内容的边界。
+
+### 已对齐 · 系统提示词代码块独立操作
+
+- [上游提交 6a0706f](https://github.com/bowenliang123/dsh-context/commit/6a0706fa1d2734b82ffe6bb360f00d23d3e46142) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)
+- **依据**　各代码块分别控制换行和复制，未闭合且有后续页时标明可复制范围。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　380px Chrome 覆盖相邻代码块、原文、Markdown、分块、平铺、检索和分页。
+
+### 已对齐 · 系统提示词代码块独立操作
+
+- [上游提交 4e280d1](https://github.com/bowenliang123/dsh-context/commit/4e280d123883be22a87d614f7b273bf1dc494ca0) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)
+- **依据**　各代码块分别控制换行和复制，未闭合且有后续页时标明可复制范围。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　380px Chrome 覆盖相邻代码块、原文、Markdown、分块、平铺、检索和分页。
+
+### 已对齐 · 突出时段内有增量的成员
+
+- [上游提交 73a31ec](https://github.com/bowenliang123/dsh-context/commit/73a31ecf80b73dcb19903136da8c3588b9ba700a) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
+- **依据**　正增量以浅色底区分，保留增量降序，缺失值另列。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　核对正增量、零值、输入缺失和成员联动。
+
+### 已对齐 · 团队时间线整列高亮
+
+- [上游提交 daa37ba](https://github.com/bowenliang123/dsh-context/commit/daa37ba4ea0112f6c4e9abf4b02119b44623ba25) · [pulse.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/pulse.js)、[team.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/team.css)
+- **依据**　现有双轨整列高亮，并支持固定时段。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　380px 深色和 920px 浅色覆盖首尾、固定和整列双轨。
+
+### 已对齐 · 内层工具来源
+
+- [上游提交 4e7767c](https://github.com/bowenliang123/dsh-context/commit/4e7767c97e71e2dfe6c7a17bc48ee35a90ec052a) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)
+- **依据**　从执行记录展示应用、插件和 MCP。仅同一快照中唯一匹配的历史定义补充来源。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　不同来源分组，冲突不回填，早期快照不显示未来来源。
+
+### 已对齐 · 拒绝补丁不计增删
+
+- [上游提交 1000b25](https://github.com/bowenliang123/dsh-context/commit/1000b25e3941611afa275f5145b0e35655d80529) · [patch.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/patch.mjs)、[activity.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.mjs)
+- **依据**　拒绝和失败不计入增删，补齐 isError、is_error 两种失败字段。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　错误标志覆盖缺省和 completed，部分成功只累计已确认文件。
+
+### 已对齐 · 程序内读取的 Skill 正文
+
+- [上游提交 05f4f61](https://github.com/bowenliang123/dsh-context/commit/05f4f61cd2fbda742111008bc5e7722e8a9a0407) · [calls.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/calls.mjs)、[analyze.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/analyze.mjs)、[context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[skills.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/skills.mjs)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
+- **依据**　核对内层读取和实际返回内容，区分全文、连续节选、未见传回和归属不明。按请求及片段定位。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　五组返回样本及同名多来源、失败、跨步和混排通过。无关 JSON 仍是普通结果。
+
+### 已对齐 · Agent 网络默认筛选
+
+- [上游提交 8c339f0](https://github.com/bowenliang123/dsh-context/commit/8c339f0ff0ad944f61a9ac3dd9551c18bbc010d4) · [network.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.js)、[network.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/network.css)
+- **依据**　新增默认只看运行中选项。每次打开会话时读取面板偏好，当前手选保持独立，宿主禁用存储时仅当前面板生效。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　默认全部、手动切换、无运行成员和切换会话后的默认视图均通过。
+
+### 已对齐 · 统计环边缘悬停稳定
+
+- [上游提交 af44b2e](https://github.com/bowenliang123/dsh-context/commit/af44b2e057c33d01b365f73f08bf7be78cdfab22) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)、[stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.css)
+- **依据**　本地描边加宽且弧段不外移。
+- **建议**　保留当前实现。
+- [x] **验收或复核**　两种布局、两个环共 40 点，各观察 12 帧，初次命中后高亮额外变化为 0 次。
+
 ### 已对齐 · 给 Token 色带补上轮次分界
 
-- [上游提交 d4a56cc](https://github.com/bowenliang123/dsh-context/commit/d4a56cc6661327bbafb9ec6e9cda015ef70e6667) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.js)、[stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/stats.css)
+- [上游提交 d4a56cc](https://github.com/bowenliang123/dsh-context/commit/d4a56cc6661327bbafb9ec6e9cda015ef70e6667) · [stats.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.js)、[stats.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/stats.css)
 - **依据**　两张统计卡按各自累计量生成轮次刻度，共用轮次与步数提示。
 - **建议**　保留两条轴各自的比例。
 - [x] **验收或复核**　5 轮演示显示 4 条分界，累计 200、400、600、1000 时分界为 20%、40%、60%。单轮、缺少轮次、零总量和重复位置均通过，累计量与点击跳转正常。
 
 ### 已对齐 · 系统提示词长段落与搜索
 
-- [上游提交 6cef392](https://github.com/bowenliang123/dsh-context/commit/6cef3922b63af90b56e0482b0103df96b17134d1) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/browser.css)
+- [上游提交 6cef392](https://github.com/bowenliang123/dsh-context/commit/6cef3922b63af90b56e0482b0103df96b17134d1) · [browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)、[browser.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.css)
 - **依据**　外层统一滚动，工具栏和分块标题保留可见范围。
 - **建议**　沿用当前实现。
 - [x] **验收或复核**　R4 验证 60 行代码、搜索、平铺与分块、原文与 Markdown 切换。
 
 ### 已对齐 · 特殊程序名与工具名的计数保护
 
-- [上游提交 712e87e](https://github.com/bowenliang123/dsh-context/commit/712e87ef9ff2ab90a11e4d6467c80f0440840094) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)
+- [上游提交 712e87e](https://github.com/bowenliang123/dsh-context/commit/712e87ef9ff2ab90a11e4d6467c80f0440840094) · [activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)、[panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)
 - **依据**　上游用普通对象累计名称时，constructor 等键可能读到继承属性并导致会话加载失败。本地 activity.js 的 programsOf 和 panel.js 的调用汇总使用 Map。
 - **建议**　保留 Map。上游的缓存状态版本 52 属于 DSH 宿主，本地没有同一套持久化缓存。
 - [x] **验收或复核**　用 constructor、toString、__proto__ 各重复两次，程序与工具汇总两次独立运行均返回数值 2。
 
 ### 已对齐 · 调整侧栏宽度时保持总览缩放位置
 
-- [上游提交 a404290](https://github.com/bowenliang123/dsh-context/commit/a404290973bceb3c7e1b5604fd24e22b50b67ad4) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/timeline.js)
+- [上游提交 a404290](https://github.com/bowenliang123/dsh-context/commit/a404290973bceb3c7e1b5604fd24e22b50b67ad4) · [timeline.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/timeline.js)
 - **依据**　时间线按上次有效图宽和滚动位置恢复可见范围，忽略布局变化期间浏览器提前截断的位置。
 - **建议**　保留最右端吸附，同步底部滑块。
 - [x] **验收或复核**　已在 380、920、1160、1340px 窗口间切换，验证左端、中间、接近末尾和最右端。图表从 334px 拉宽至 454px 时，左端位置由 22.52% 变为 22.55%。
 
 ### 待复核 · Codex 侧栏 · 筛选项即时切换与选中色
 
-- [上游提交 3220d76](https://github.com/bowenliang123/dsh-context/commit/3220d76d6b319ec214f2558e2f06275e4b5a46ec) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.css)
+- [上游提交 3220d76](https://github.com/bowenliang123/dsh-context/commit/3220d76d6b319ec214f2558e2f06275e4b5a46ec) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.css)
 - **依据**　561354a 调整文件及事件筛选的着色、过渡和窄栏换行。
 - **建议**　独立网页和模拟 MCP 宿主在 380/920px 已通过，待实际客户端验收。
 - [ ] **验收或复核**　真实侧栏切换深浅主题，检查选中文字、焦点和长计数换行。
 
 ### 待复核 · Codex 侧栏 · 再次点击类别恢复全部
 
-- [上游提交 d21ae31](https://github.com/bowenliang123/dsh-context/commit/d21ae31a0b26dd92e20ec5d5a165f6416ccc54ef) · [panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.js)、[activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.js)
+- [上游提交 d21ae31](https://github.com/bowenliang123/dsh-context/commit/d21ae31a0b26dd92e20ec5d5a165f6416ccc54ef) · [panel.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.js)、[activity.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.js)
 - **依据**　00f2e9c 保留焦点，回选仅清除类别。
 - **建议**　独立网页和模拟 MCP 宿主已通过，待实际客户端验收。
 - [ ] **验收或复核**　真实侧栏复核鼠标和键盘激活，以及搜索、排序和成员选择的保留。
 
 ### 待复核 · Codex 侧栏 · 筛选项即时切换与选中色
 
-- [上游提交 54e0184](https://github.com/bowenliang123/dsh-context/commit/54e018481f57166045d1656b4f9a3ea74e4b5027) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.css)
+- [上游提交 54e0184](https://github.com/bowenliang123/dsh-context/commit/54e018481f57166045d1656b4f9a3ea74e4b5027) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.css)
 - **依据**　561354a 调整文件及事件筛选的着色、过渡和窄栏换行。
 - **建议**　独立网页和模拟 MCP 宿主在 380/920px 已通过，待实际客户端验收。
 - [ ] **验收或复核**　真实侧栏切换深浅主题，检查选中文字、焦点和长计数换行。
 
 ### 待复核 · Codex 侧栏 · 筛选项即时切换与选中色
 
-- [上游提交 578b45b](https://github.com/bowenliang123/dsh-context/commit/578b45b99b18c99bc60c364267da01334074395f) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/activity.css)
+- [上游提交 578b45b](https://github.com/bowenliang123/dsh-context/commit/578b45b99b18c99bc60c364267da01334074395f) · [panel.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/panel.css)、[activity.css](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/activity.css)
 - **依据**　561354a 调整文件及事件筛选的着色、过渡和窄栏换行。
 - **建议**　独立网页和模拟 MCP 宿主在 380/920px 已通过，待实际客户端验收。
 - [ ] **验收或复核**　真实侧栏切换深浅主题，检查选中文字、焦点和长计数换行。
+
+### 待复核 · 定义来源 · 程序内部工具定义和数量
+
+- [上游提交 7c6e770](https://github.com/bowenliang123/dsh-context/commit/7c6e770fedc914341d57bee2bc5d817505086e35) · [context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
+- **依据**　现有 additional_tools 的命名空间没有说明定义是否仅供程序内部使用。
+- **建议**　保留原始定义，暂不按调用次数推断内部定义数。
+- [ ] **验收或复核**　需要有可靠来源标识的 Codex 日志样本，验证定义与派发分别计数。
+
+### 待复核 · 定义来源 · 程序内部工具定义和数量
+
+- [上游提交 15c5d38](https://github.com/bowenliang123/dsh-context/commit/15c5d38c3e359af5185db8cf9bd25c0c8c85860a) · [context.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/context.mjs)、[browser.js](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/browser.js)
+- **依据**　现有 additional_tools 的命名空间没有说明定义是否仅供程序内部使用。
+- **建议**　保留原始定义，暂不按调用次数推断内部定义数。
+- [ ] **验收或复核**　需要有可靠来源标识的 Codex 日志样本，验证定义与派发分别计数。
 
 ### 无需移植 · feat(pricing): fall back to official DeepSeek family rates
 
@@ -1075,30 +1232,79 @@
 - **建议**　保留本地实现。
 - [x] **验收或复核**　核对上游变更范围，未发现需同步的本地行为。
 
+### 无需移植 · 内层 SDK 注释与预取重试
+
+- [上游提交 6a88875](https://github.com/bowenliang123/dsh-context/commit/6a88875330ef98df67960369b68be74a9fa4085e) · 本地位置待定位
+- **依据**　本地没有对应的 SDK 预取接口和估值注释。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 上游注册表的工具身份
+
+- [上游提交 97474bc](https://github.com/bowenliang123/dsh-context/commit/97474bcb4b34c54a0a08cd6d7d8cd07a5a01dbdc) · 本地位置待定位
+- **依据**　依赖 npm、Cordis 实时注册和重载。历史日志只采用已记录的来源。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 推广配置及图片
+
+- [上游提交 f43059f](https://github.com/bowenliang123/dsh-context/commit/f43059f58588a98dd7337c54d595d6ffde5619be) · 本地位置待定位
+- **依据**　与本地功能无关。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 内层 SDK 注释与预取重试
+
+- [上游提交 020822b](https://github.com/bowenliang123/dsh-context/commit/020822b1f064504cb577710da0d3d8d7aedf567c) · 本地位置待定位
+- **依据**　本地没有对应的 SDK 预取接口和估值注释。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 上游注册表的工具身份
+
+- [上游提交 4e3f4a1](https://github.com/bowenliang123/dsh-context/commit/4e3f4a117c8ce54a1ce0a44a06cdacda6e3f97e5) · 本地位置待定位
+- **依据**　依赖 npm、Cordis 实时注册和重载。历史日志只采用已记录的来源。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 构建监听进程标识
+
+- [上游提交 6a866ca](https://github.com/bowenliang123/dsh-context/commit/6a866cadd49a27fdd405a79023130a2915b866e8) · 本地位置待定位
+- **依据**　本地没有对应的构建监听流程。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
+### 无需移植 · 统一设置页排序
+
+- [上游提交 96077f8](https://github.com/bowenliang123/dsh-context/commit/96077f839b490502b9e15d91e57eae17adb4e0ee) · 本地位置待定位
+- **依据**　本地按卡片操作，没有统一设置页。
+- **建议**　跳过。
+- [x] **验收或复核**　核对上游文件及宿主依赖。
+
 ### 无需移植 · 按持久化版本复用 SQLite 概览缓存
 
-- [上游提交 512e483](https://github.com/bowenliang123/dsh-context/commit/512e48333eaa9fdbf765eccf205e7ba4af7df6a5) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 512e483](https://github.com/bowenliang123/dsh-context/commit/512e48333eaa9fdbf765eccf205e7ba4af7df6a5) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　本地从会话文件读取数据，使用进程内缓存，没有 DSH 的 SQLite 持久化层。
 - **建议**　保留现有缓存方式。
 - [x] **验收或复核**　已核对 service.mjs 的数据来源和缓存生命周期。
 
 ### 无需移植 · 增强 SQLite 持久化兼容性
 
-- [上游提交 e0ab631](https://github.com/bowenliang123/dsh-context/commit/e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/service.mjs)
+- [上游提交 e0ab631](https://github.com/bowenliang123/dsh-context/commit/e0ab6310b3bc118d092eb5adc8e1921daf2ecd7f) · [service.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/service.mjs)
 - **依据**　本地从会话文件读取数据，使用进程内缓存，没有 DSH 的 SQLite 持久化层。
 - **建议**　保留现有缓存方式。
 - [x] **验收或复核**　已核对 service.mjs 的数据来源和缓存生命周期。
 
 ### 无需移植 · 新增开发临时文件清理脚本
 
-- [上游提交 759f06a](https://github.com/bowenliang123/dsh-context/commit/759f06a02faf6f95dd189668735083bdaad6825d) · [web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/web.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/mcp.mjs)
+- [上游提交 759f06a](https://github.com/bowenliang123/dsh-context/commit/759f06a02faf6f95dd189668735083bdaad6825d) · [web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/web.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
 - **依据**　上游清理工具属于开发脚本，本地插件没有对应的临时进程状态文件。
 - **建议**　不引入文件删除操作。
 - [x] **验收或复核**　已检查插件启动入口和项目脚本，无相应清理需求。
 
 ### 无需移植 · 清理已退出进程的临时状态
 
-- [上游提交 3991a0e](https://github.com/bowenliang123/dsh-context/commit/3991a0e662c43ae6089b7805f2f51d16c67e6c72) · [web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/web.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/561354ac1699604ac2094af0082022b38e9b87e7/plugins/context-lens/mcp.mjs)
+- [上游提交 3991a0e](https://github.com/bowenliang123/dsh-context/commit/3991a0e662c43ae6089b7805f2f51d16c67e6c72) · [web.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/web.mjs)、[mcp.mjs](https://github.com/Narcissu-s1/codex-context-viewer/blob/1c187dcf4b994ac5d1a8b6206aa15ee2e3346555/plugins/context-lens/mcp.mjs)
 - **依据**　上游清理工具属于开发脚本，本地插件没有对应的临时进程状态文件。
 - **建议**　不引入文件删除操作。
 - [x] **验收或复核**　已检查插件启动入口和项目脚本，无相应清理需求。
@@ -1128,5 +1334,10 @@
 - [788edbf](https://github.com/bowenliang123/dsh-context/commit/788edbf373092c4ddba6839e0c960eb3653ae5c1) · 仅版本号
 - [f784e60](https://github.com/bowenliang123/dsh-context/commit/f784e60ecfc0676f5843f1aa9b3c0a9d3a25366e) · 仅版本号
 - [e2bcb39](https://github.com/bowenliang123/dsh-context/commit/e2bcb390af34a375c0e459e5aa499907748b6977) · 仅版本号
+- [0c4a83f](https://github.com/bowenliang123/dsh-context/commit/0c4a83f7b24dd76218452596b6779e0fff5dfa4f) · 仅文档、测试或 CI
+- [89dcc20](https://github.com/bowenliang123/dsh-context/commit/89dcc20c6d0fb7f96b85892ec182a60117417fb2) · 仅文档、测试或 CI
+- [9c67d23](https://github.com/bowenliang123/dsh-context/commit/9c67d23fb5c54b71821e7a575006d8514e8eaa78) · 仅版本号
+- [38829a8](https://github.com/bowenliang123/dsh-context/commit/38829a8296537c774b072f8a19fa14f042c1ba7a) · 仅文档、测试或 CI
+- [c8ebe7d](https://github.com/bowenliang123/dsh-context/commit/c8ebe7de966047c6731589cdee8c7e2bde3035f3) · 仅版本号
 
 清单按上游提交去重。待核对项的本地位置由路径匹配推测，需读差异后再做移植判断。
