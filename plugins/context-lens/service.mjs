@@ -296,7 +296,7 @@ export async function getData(args, signal) {
     const snap = n === snapshots.length ? latest : snapshots[n]
     if (!Number.isInteger(n) || !snap) throw new Error('未找到请求记录。')
     if (op === 'skills') return { skills:skillRange(data,n,compare) }
-    if (op === 'piece') return readPiece(snap, Number(piece), Number(offset))
+    if (op === 'piece') return readPiece(snap, Number(piece), Number(offset), args.dispatch == null ? undefined : Number(args.dispatch))
     return browse(snap, snapshots[Number(compare)])
   }
   if (op === 'detail') {

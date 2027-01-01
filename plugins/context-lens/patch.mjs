@@ -42,7 +42,8 @@ function segmentsOf(call) {
 }
 
 export function fileChanges(item, pathKey) {
-  const failed = item.error || item.failure || /fail|error|denied|declin|cancel|interrupt/i.test(item.status)
+  const failed = item.error || item.failure || item.isError || item.is_error ||
+    /fail|error|denied|declin|cancel|interrupt/i.test(item.status)
   const status = failed ? 'failed' : /^completed$/i.test(item.status) ? 'ok' : 'unknown'
   const parts = []
   for (const [file,change] of Object.entries(item.changes || {})) {

@@ -87,6 +87,74 @@ function normalizePath(path) {
   return /^(?:[a-z]:\/|\/\/)/i.test(normalized) ? normalized.toLowerCase() : normalized
 }
 
+// 与上游一致，截取的正文需连续匹配至少 200 字符，避免把提示语和常用短句归入 Skill。
+const minExcerpt = 200
+const anchorWidth = 64
+const anchorCount = 12
+const maxHits = 4
+
+function bodyRange(text, body) {
+  const start = text.indexOf(body)
+  if (start >= 0) return { start, end:start + body.length, bodyStatus:'full' }
+  if (Math.min(text.length, body.length) < minExcerpt) return
+  if (body.includes(text)) return { start:0, end:text.length, bodyStatus:'partial' }
+
+  // 程序可能在节选前后打印其他信息。先在较短一侧取样，再逐字符还原匹配区间。
+  const shorter = text.length <= body.length ? text : body
+  const longer = shorter === body ? text : body
+  let best
+  for (let i = 0; i < anchorCount; i++) {
+    const offset = Math.round(i * (shorter.length - anchorWidth) / (anchorCount - 1))
+    const anchor = shorter.slice(offset, offset + anchorWidth)
+    let from = 0
+    for (let j = 0; j < maxHits; j++) {
+      const hit = longer.indexOf(anchor, from)
+      if (hit < 0) break
+      from = hit + anchorWidth
+      let left = shorter === text ? offset : hit
+      let original = shorter === text ? hit : offset
+      let end = left + anchorWidth
+      while (left && original && text[left - 1] === body[original - 1]) { left--; original-- }
+      while (end < text.length && text[end] === body[original + end - left]) end++
+      if (end - left >= minExcerpt && (!best || end - left > best.end - best.start)) {
+        best = { start:left, end, bodyStatus:'partial' }
+      }
+    }
+  }
+  return best
+}
+
+export function nativeSkillBodies(text, reads) {
+  let record
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}') + 1
+  if (start >= 0 && end > start && text.includes('"contents"')) {
+    try { record = JSON.parse(text.slice(start, end)) } catch { /* 普通文本也可能包含 JSON 示例 */ }
+  }
+  const matches = []
+  for (const read of reads) {
+    const body = read.skillText
+    if (!body?.trim()) continue
+    let range
+    if (record && body !== text) {
+      if (typeof record.contents !== 'string' || (record.resource && !/(?:^|[\\/])SKILL\.md$/i.test(record.resource))) continue
+      const root = record.skill_root
+      if (read.path && typeof root === 'string' && root &&
+          normalizePath(root.replace(/[\\/]$/, '') + '/SKILL.md') !== normalizePath(read.path)) continue
+      const contents = record.contents
+      if (contents === body) range = { start, end, bodyStatus:'full' }
+      else if (contents.length >= minExcerpt && body.includes(contents)) range = { start, end, bodyStatus:'partial' }
+    } else range = bodyRange(text, body)
+    if (range) matches.push({ ...range, read })
+  }
+  // 同一段输出可能同时命中两次读取，不能用派发顺序推断提供者。
+  return matches.filter(match => {
+    if (!matches.some(other => other !== match && other.start < match.end && other.end > match.start)) return true
+    match.read.bodyStatus = 'ambiguous'
+    return false
+  }).sort((a, b) => a.start - b.start)
+}
+
 // 已知提供者或路径有冲突时，不能退回同名匹配。
 export function resolveSkill(entries, { name, provider, path }) {
   const qualified = name.includes(':') ? name : provider ? provider + ':' + name : name
@@ -120,7 +188,7 @@ export function catalogWithBodies(snap, index) {
     const entry = resolveSkill(entries, detail)
     if (!entry) continue
     entry.bodies ??= []
-    entry.bodies.push({ i, step:piece.step, evidence:detail.evidence, provider:detail.provider })
+    entry.bodies.push({ i, step:piece.step, evidence:detail.evidence, provider:detail.provider, bodyStatus:detail.bodyStatus })
   }
   return entries
 }
@@ -134,6 +202,7 @@ export function skillDetail(snap, i) {
   const entry = resolveSkill(skillsFor({ ...snap, end:i }), { name, provider, path })
   const detail = entry ? { ...entry, catalogIndex:entry.i } : { name, source:piece.callId ? '工具返回' : '指令块' }
   if (provider) detail.provider = provider
+  if (piece.skill?.bodyStatus) detail.bodyStatus = piece.skill.bodyStatus
   if (path && !entry?.path) detail.path = path
   if (block) detail.evidence = '注入上下文'
   else if (piece.skill || piece.callId) detail.evidence = '读取 SKILL.md'

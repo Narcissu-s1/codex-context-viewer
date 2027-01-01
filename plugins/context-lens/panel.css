@@ -32,6 +32,7 @@ header{position:sticky;top:0;z-index:5;height:38px;padding:4px 9px;background:va
 @media(max-width:860px){#version small{display:none}}
 .actions{margin-left:auto;gap:3px;white-space:nowrap}
 button,input,select{min-width:0;font:inherit;color:inherit;border:0;background:none;border-radius:4px}
+.card-head h2,.sectionhead h2{cursor:default}
 button,select,summary{cursor:pointer}
 button,select{padding:3px 6px}
 button{display:inline-flex;align-items:center;justify-content:center;gap:4px}
@@ -192,6 +193,8 @@ em.minus,.gone em{color:var(--red);background:color-mix(in srgb,var(--red) 10%,t
 .seen,.pending{color:var(--warn)}
 .call small{display:block;margin-top:3px}
 .call button{font-size:12px;color:var(--accent);padding:3px 5px}
+.call .callTargets{display:flex;flex-wrap:wrap;gap:0 4px}
+.callTargets button{padding:2px 0;margin-right:6px}
 .call .status{margin-left:6px;font-size:12px;white-space:nowrap}
 footer{padding:14px 4px}
 #notice,.empty{text-align:center;padding:32px 10px;font-size:13px;color:var(--muted)}

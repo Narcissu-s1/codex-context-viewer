@@ -43,6 +43,7 @@ const tools = [
         request: { type: 'integer', minimum: 0 },
         version: { type: 'string' },
         piece: { type: 'integer', minimum: 0 },
+        dispatch: { type: 'integer', minimum: 0 },
         offset: { type: 'integer', minimum: 0 },
         compare: { type: 'integer', minimum: -1 },
       },

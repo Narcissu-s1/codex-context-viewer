@@ -133,7 +133,7 @@ test('异常正文留在原位置，其他正文和媒体继续按日志解析',
   assert.match(readPiece(first,1,0).text,/无法解析/)
   assert.deepEqual(await readPiece(first,5,0),{image:small})
   assert.equal(first.media,1)
-  const tool = withTool.pieces.slice(0,withTool.end).filter(p=>p.callId==='tool')
+  const tool = withTool.pieces.slice(0,withTool.end).filter(p=>p.callId==='tool' && p.kind!=='calls')
   assert.deepEqual(tool.map(p=>p.text),['返回 A',undefined,undefined,'返回 B'])
   assert.deepEqual(tool.slice(1,3).map(p=>p.n),[0,0])
   assert.equal(requests[1].reply,'回复 A 回复 B')

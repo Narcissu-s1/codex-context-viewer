@@ -44,6 +44,11 @@
 #browseList .piece[open] { padding-bottom:9px }
 #browseList .piece .bodyText { background:var(--panel); padding:0; margin:0 1px 0 20px; border-radius:4px; overflow:hidden }
 #browseList .bodyText>button { width:100%; padding:5px; color:var(--accent) }
+#browseList .dispatchList { padding:4px 8px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line) }
+#browseList .dispatchList details { padding:0 5px; border-radius:4px }
+#browseList .dispatchList summary { color:var(--text); min-height:24px; font-size:12px }
+#browseList .dispatchList summary span { white-space:normal }
+#browseList .dispatchList pre { padding:6px 8px; margin:3px 0 6px; background:var(--soft); color:var(--text); max-height:180px }
 #browseList .bodyText img { display:block; margin:auto }
 #browseList .pieceBar, #browseList .findPiece, #browseList .systemTools, #browseList .systemHead {
   display:flex; gap:7px; align-items:center; font-size:12px
@@ -94,6 +99,16 @@
 #browseList .markdown blockquote { margin:0 0 .45em; padding-left:.75em; border-left:3px solid var(--line); color:var(--muted) }
 #browseList .markdown pre, #browseList .markdown code { background:var(--soft); font:13px/1.7 var(--code-font); border-radius:4px; padding:2px 4px }
 #browseList .markdown pre { padding:8px; margin:.65em 0 }
+#browseList .mdCode { margin:.65em 0; border:1px solid var(--line); border-radius:5px; background:var(--panel) }
+#browseList .mdCodeBar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:3px 6px 3px 9px;
+  border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); user-select:none
+}
+#browseList .mdCodeBar span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#browseList .mdCodeBar button { padding:1px 5px }
+#browseList .mdCodeBar [aria-pressed=true] { color:var(--accent); background:var(--tint) }
+#browseList .mdCode pre { margin:0; border-radius:0 0 4px 4px }
+#browseList .mdCode:has([aria-pressed=false]) pre { white-space:pre }
 #browseList .markdown hr { border:0; border-top:1px solid var(--line) }
 #browseList .markdown>:first-child { margin-top:0 }
 #browseList .markdown>:last-child { margin-bottom:0 }

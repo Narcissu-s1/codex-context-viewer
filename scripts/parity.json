@@ -1317,34 +1317,324 @@
       "plan": "保留本地实现。",
       "accept": "核对上游变更范围，未发现需同步的本地行为。",
       "files": []
+    },
+    "361c25f22f32d68aa180c596c816219a35cc44a3": {
+      "title": "程序参数与返回中的实际派发",
+      "status": "已对齐",
+      "evidence": "按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。",
+      "plan": "保留当前实现。",
+      "accept": "并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "media.mjs",
+        "browser.js",
+        "panel.js",
+        "service.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "6357083355d56114324563e2caed621e74249633": {
+      "title": "程序参数与返回中的实际派发",
+      "status": "已对齐",
+      "evidence": "按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。",
+      "plan": "保留当前实现。",
+      "accept": "并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "media.mjs",
+        "browser.js",
+        "panel.js",
+        "service.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "8a176cdf30187de3016378d8640fdb34c282b1a4": {
+      "title": "程序参数与返回中的实际派发",
+      "status": "已对齐",
+      "evidence": "按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。",
+      "plan": "保留当前实现。",
+      "accept": "并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "media.mjs",
+        "browser.js",
+        "panel.js",
+        "service.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "0e833454406ed39e591ac6602e4114b8cabb1037": {
+      "title": "程序参数与返回中的实际派发",
+      "status": "已对齐",
+      "evidence": "按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。",
+      "plan": "保留当前实现。",
+      "accept": "并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "media.mjs",
+        "browser.js",
+        "panel.js",
+        "service.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "f73c774a1a8712b912a0bb04a40a8ab04e4156b5": {
+      "title": "程序参数与返回中的实际派发",
+      "status": "已对齐",
+      "evidence": "按外层调用和执行项关联。折叠时分组显示名称、次数和失败数，展开后分段读取指定执行项。脚本线索单列。",
+      "plan": "保留当前实现。",
+      "accept": "并发倒序、重放、延迟结果、压缩、历史重写和第 33 项定位通过。32 个程序的 98 次派发只计 98 次。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "media.mjs",
+        "browser.js",
+        "panel.js",
+        "service.mjs",
+        "mcp.mjs"
+      ]
+    },
+    "05f4f61cd2fbda742111008bc5e7722e8a9a0407": {
+      "title": "程序内读取的 Skill 正文",
+      "status": "已对齐",
+      "evidence": "核对内层读取和实际返回内容，区分全文、连续节选、未见传回和归属不明。按请求及片段定位。",
+      "plan": "保留当前实现。",
+      "accept": "五组返回样本及同名多来源、失败、跨步和混排通过。无关 JSON 仍是普通结果。",
+      "files": [
+        "calls.mjs",
+        "analyze.mjs",
+        "context.mjs",
+        "skills.mjs",
+        "panel.js",
+        "browser.js"
+      ]
+    },
+    "4e7767c97e71e2dfe6c7a17bc48ee35a90ec052a": {
+      "title": "内层工具来源",
+      "status": "已对齐",
+      "evidence": "从执行记录展示应用、插件和 MCP。仅同一快照中唯一匹配的历史定义补充来源。",
+      "plan": "保留当前实现。",
+      "accept": "不同来源分组，冲突不回填，早期快照不显示未来来源。",
+      "files": [
+        "calls.mjs",
+        "context.mjs",
+        "browser.js",
+        "panel.js"
+      ]
+    },
+    "6a0706fa1d2734b82ffe6bb360f00d23d3e46142": {
+      "title": "系统提示词代码块独立操作",
+      "status": "已对齐",
+      "evidence": "各代码块分别控制换行和复制，未闭合且有后续页时标明可复制范围。",
+      "plan": "保留当前实现。",
+      "accept": "380px Chrome 覆盖相邻代码块、原文、Markdown、分块、平铺、检索和分页。",
+      "files": [
+        "browser.js",
+        "browser.css"
+      ]
+    },
+    "4e280d123883be22a87d614f7b273bf1dc494ca0": {
+      "title": "系统提示词代码块独立操作",
+      "status": "已对齐",
+      "evidence": "各代码块分别控制换行和复制，未闭合且有后续页时标明可复制范围。",
+      "plan": "保留当前实现。",
+      "accept": "380px Chrome 覆盖相邻代码块、原文、Markdown、分块、平铺、检索和分页。",
+      "files": [
+        "browser.js",
+        "browser.css"
+      ]
+    },
+    "73a31ecf80b73dcb19903136da8c3588b9ba700a": {
+      "title": "突出时段内有增量的成员",
+      "status": "已对齐",
+      "evidence": "正增量以浅色底区分，保留增量降序，缺失值另列。",
+      "plan": "保留当前实现。",
+      "accept": "核对正增量、零值、输入缺失和成员联动。",
+      "files": [
+        "pulse.js",
+        "team.css"
+      ]
+    },
+    "8c339f0ff0ad944f61a9ac3dd9551c18bbc010d4": {
+      "title": "Agent 网络默认筛选",
+      "status": "已对齐",
+      "evidence": "新增默认只看运行中选项。每次打开会话时读取面板偏好，当前手选保持独立，宿主禁用存储时仅当前面板生效。",
+      "plan": "保留当前实现。",
+      "accept": "默认全部、手动切换、无运行成员和切换会话后的默认视图均通过。",
+      "files": [
+        "network.js",
+        "network.css"
+      ]
+    },
+    "7279a58327f0f489fba1b922ae09d3f2445bbb7b": {
+      "title": "普通标题光标",
+      "status": "已对齐",
+      "evidence": "普通卡片标题使用默认箭头，可操作按钮及禁用态沿用各自样式。",
+      "plan": "保留当前实现。",
+      "accept": "检查标题、按钮和不可用项。",
+      "files": [
+        "panel.css"
+      ]
+    },
+    "491eb0f8fcfedf1e504bfd32c27aa66450f17677": {
+      "title": "深色主题卡片分隔线",
+      "status": "已对齐",
+      "evidence": "通用卡片标题已有主题分隔线。",
+      "plan": "保留当前实现。",
+      "accept": "深色主题下检查标题与内容的边界。",
+      "files": [
+        "panel.css"
+      ]
+    },
+    "daa37ba4ea0112f6c4e9abf4b02119b44623ba25": {
+      "title": "团队时间线整列高亮",
+      "status": "已对齐",
+      "evidence": "现有双轨整列高亮，并支持固定时段。",
+      "plan": "保留当前实现。",
+      "accept": "380px 深色和 920px 浅色覆盖首尾、固定和整列双轨。",
+      "files": [
+        "pulse.js",
+        "team.css"
+      ]
+    },
+    "af44b2e057c33d01b365f73f08bf7be78cdfab22": {
+      "title": "统计环边缘悬停稳定",
+      "status": "已对齐",
+      "evidence": "本地描边加宽且弧段不外移。",
+      "plan": "保留当前实现。",
+      "accept": "两种布局、两个环共 40 点，各观察 12 帧，初次命中后高亮额外变化为 0 次。",
+      "files": [
+        "stats.js",
+        "stats.css"
+      ]
+    },
+    "1000b25e3941611afa275f5145b0e35655d80529": {
+      "title": "拒绝补丁不计增删",
+      "status": "已对齐",
+      "evidence": "拒绝和失败不计入增删，补齐 isError、is_error 两种失败字段。",
+      "plan": "保留当前实现。",
+      "accept": "错误标志覆盖缺省和 completed，部分成功只累计已确认文件。",
+      "files": [
+        "patch.mjs",
+        "activity.mjs"
+      ]
+    },
+    "7c6e770fedc914341d57bee2bc5d817505086e35": {
+      "title": "程序内部工具定义和数量",
+      "status": "待复核 · 定义来源",
+      "evidence": "现有 additional_tools 的命名空间没有说明定义是否仅供程序内部使用。",
+      "plan": "保留原始定义，暂不按调用次数推断内部定义数。",
+      "accept": "需要有可靠来源标识的 Codex 日志样本，验证定义与派发分别计数。",
+      "files": [
+        "context.mjs",
+        "browser.js"
+      ]
+    },
+    "15c5d38c3e359af5185db8cf9bd25c0c8c85860a": {
+      "title": "程序内部工具定义和数量",
+      "status": "待复核 · 定义来源",
+      "evidence": "现有 additional_tools 的命名空间没有说明定义是否仅供程序内部使用。",
+      "plan": "保留原始定义，暂不按调用次数推断内部定义数。",
+      "accept": "需要有可靠来源标识的 Codex 日志样本，验证定义与派发分别计数。",
+      "files": [
+        "context.mjs",
+        "browser.js"
+      ]
+    },
+    "97474bcb4b34c54a0a08cd6d7d8cd07a5a01dbdc": {
+      "title": "上游注册表的工具身份",
+      "status": "无需移植",
+      "evidence": "依赖 npm、Cordis 实时注册和重载。历史日志只采用已记录的来源。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "4e3f4a117c8ce54a1ce0a44a06cdacda6e3f97e5": {
+      "title": "上游注册表的工具身份",
+      "status": "无需移植",
+      "evidence": "依赖 npm、Cordis 实时注册和重载。历史日志只采用已记录的来源。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "6a88875330ef98df67960369b68be74a9fa4085e": {
+      "title": "内层 SDK 注释与预取重试",
+      "status": "无需移植",
+      "evidence": "本地没有对应的 SDK 预取接口和估值注释。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "020822b1f064504cb577710da0d3d8d7aedf567c": {
+      "title": "内层 SDK 注释与预取重试",
+      "status": "无需移植",
+      "evidence": "本地没有对应的 SDK 预取接口和估值注释。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "96077f839b490502b9e15d91e57eae17adb4e0ee": {
+      "title": "统一设置页排序",
+      "status": "无需移植",
+      "evidence": "本地按卡片操作，没有统一设置页。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "6a866cadd49a27fdd405a79023130a2915b866e8": {
+      "title": "构建监听进程标识",
+      "status": "无需移植",
+      "evidence": "本地没有对应的构建监听流程。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
+    },
+    "f43059f58588a98dd7337c54d595d6ffde5619be": {
+      "title": "推广配置及图片",
+      "status": "无需移植",
+      "evidence": "与本地功能无关。",
+      "plan": "跳过。",
+      "accept": "核对上游文件及宿主依赖。",
+      "files": []
     }
   },
   "reviewed_files": {
     "activity.css": "4be4a4fa3505af14ab2656480a365326fe46e945b10f18ae9b5a9ed812348683",
     "activity.js": "d4fcfac8ab7afd6b76b6c74d3fb200a95d895d2ba8bb361afce9bec07559e51d",
     "activity.mjs": "4c07ae66e44ed6d1a591b11541726fe008a364cb8ab3aca64834dd0e9bb1b534",
-    "analyze.mjs": "1d7f80ac164e59df9703dda9e1108a48e816bf99b4a328d4a4f11bec55d3f51b",
-    "bridge.js": "b6aa6a57b109dfbac4c4e40cf54bc184e997942584f534d222f113000533d8f6",
-    "browser.css": "8b8f6cb0913383cfff87a19c323076cd3413aa6054f5d2f70d0e366a098d2c40",
-    "browser.js": "dbc4318e7b18e727311bf73d33b16d6e7be205466b78681fc08307917e47bd83",
-    "calls.mjs": "667e80a9eb4149e154d72889493d86b718bdb55408651cc64df8dbffa0e2f725",
-    "context.mjs": "385936844159a82d0ba7807b1428889a25939b5004e09f516541f08e1c7a08e0",
+    "analyze.mjs": "19c7da40b9f23f321d05a9a1efad763911a7e6ec1a3b3ea0993d6a55e6481464",
+    "bridge.js": "9d652bf0e8cf2a10bd2436ff7f8c653c14d1c9811a2c0ccd5c7ff5ed723bdcf4",
+    "browser.css": "cffe931469cfdb43abc94fbf873feb85e209b79fcda4ef0adddaab94a4136490",
+    "browser.js": "30e43f3627f90ce3eea6de2f5032e141a20775309b2f9285d270a09955d4b5f0",
+    "calls.mjs": "4ecf21c86ea77cbf08af4c4f999cfb2c0e5fb305993a02e2eede88a279e3a615",
+    "context.mjs": "e5af35d9da50911cc5d567b16b749b8dad8f9dfc09cdd52bebc63cb18bf8e4dc",
     "index.html": "7c5a293edf237d1aa6d7d32dcb78c9077eccba097617e73fa995c63105bf6d0d",
-    "mcp.mjs": "e132ef1eb87b58bf2c520566393bbbc2c05e30bdcc46c3f92babc5da7381b4fb",
-    "network.js": "3ec593bdc1549e4c0f60fe2b95f05f0d011c0223b2219f3a186fc0da48f38cf1",
+    "mcp.mjs": "599ee40c7ddecaf30377454adf1f5067a0b3d46fafbb77f94b699f491fbf7f24",
+    "media.mjs": "8e2a0a410af22af19b8fcefc99d508b37982242bcea8418456a369e50a1d9991",
+    "network.css": "af46e1d518a772fe9b0a2d22237c790e1840824a2a57daf119445b58b9bde2b8",
+    "network.js": "b6a27d22af13535e27fc2004bc17ca628a7e8375268ac5bd6feefcea6a0cca08",
     "network.mjs": "54463426ff28c348423ffa020c6bc580c1eaba20aa408038909a80294c592001",
-    "panel.css": "79cb84a62d326fde8deda5b6a1562165fac3b5b16b9dff243056060239b0bd5f",
-    "panel.js": "07d723f6ed2eb04425c6abaf2c2b9edf76547eb25c68591365d4bb46f6d1bdb1",
-    "patch.mjs": "65a40d1b87d5625deec10db5cf3955c0d4da5062ef9d4d379f185c4e6b4b7587",
+    "panel.css": "8bd276a2f15381a58e96e9c7d0514d492546b24f46030f50faa8fbdf951840c7",
+    "panel.js": "a77fc5fb396dca25ba8d17bada4a94994872fb390039e14feb9b318bf7f3e733",
+    "patch.mjs": "0e59b700c420790b51350ec8d4d2f1f36152287fcaee27e62de7934466968262",
     "pulse-model.mjs": "af7aa04bbe0ec57f01307ee021f40a6f145e806db6e4a57663eaf350911e296a",
-    "pulse.js": "083f0cb0c4521ffa5c94b20e72ae77b84d4ca7174ffa7c5d71ee252d4aa99985",
-    "service.mjs": "34f52e02eed674835de8e0ad1ae8c1dc428fd46af3dec7f32634557d8f8020cb",
-    "skills.mjs": "be3587d03163890ab8bac934bcea9edb7b468504db548c75d4fa587e3b69e49f",
+    "pulse.js": "2c931ad79be4bccbc467cb7a934d10ba74cce9cad0b9e8dab2ba4513f14f859e",
+    "service.mjs": "eb34c53bab734762da9185df28c3d8b2f3a6034b0a48131ae88f37f2ac137a73",
+    "skills.mjs": "5e8b307630674a34cbea3535c82e4179957f3af3a2bfc75ffec91d76f4fe422d",
     "stats.css": "abb1ccc627150c9cdd7f226acab3d7c0eeb27af848e4ce85eb79a06803451117",
     "stats.js": "3a5bbf3085e797e618a84b09229abd760f0d98dc36d84ebaed3f6e878477aa5e",
     "stats.mjs": "9f6e45fd26bb31a03dfc325fe4992e09cb9e40e02f76a487d44e08e36a6108d9",
     "team-metrics.mjs": "64ee95f49ca8a446f748db055f49eae2124b88310a0086b0366f1f9899bba5d0",
-    "team.css": "9d8042763cce143168bdb0766bbd51452364f29e843214c10b01c840221cf75a",
+    "team.css": "09f7fd9fe4f66f6094367d22284fd157747a2f5195d5d7e9de8696a9c27f541b",
     "timeline.js": "99053bc1795d8bce3b528a132f5df5112682340ab0255d60b53b0583eb3690e6",
     "web.mjs": "8c2e01f16b34c289877c7c3bff853bdcd164de4856b57c81a6d2d8576f252771"
   }

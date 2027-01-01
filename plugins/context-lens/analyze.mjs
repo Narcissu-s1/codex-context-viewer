@@ -1,4 +1,4 @@
-import { logRecords } from './media.mjs'
+import { imageKey, logRecords } from './media.mjs'
 import { createReadStream, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { Context, attribute, messageKind, skillsFor, resolveSkill } from './context.mjs'
@@ -98,12 +98,36 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
   let turn = turns.at(-1), before, pending
   const replacements = corrections?.replacements || saved?.replacements || new Map()
   const patchOwners = new Map(), latePatches = new Set()
+  const openCalls = new Map()
+  const priorOpenIds = new Set(saved?.openIds)
+  const locationKey = (history, id) => (history.start || 0) + ':' + id
+  const bodyKey = row => JSON.stringify([row.itemId, row.name, row.provider, row.path])
   let rescan = false
   let events = []
   function indexResults(pieces, start, end) {
     for (let i = start; i < end; i++) {
-      const { callId, kind } = pieces[i]
-      if (callId && !results.has(callId)) results.set(callId, { request: requests.length, piece: i, kind })
+      const { callId, kind, skill, execution, pending } = pieces[i]
+      if (!callId) continue
+      const key = locationKey(context.history, callId)
+      const links = {...results.get(key)}
+      const position = { request:requests.length, piece:i, kind }
+      if (kind === 'calls') {
+        const count = execution?.dispatches.length || 0
+        if (!links.parameter || count > links.dispatches) {
+          links.parameter = position
+          links.dispatches = count
+        }
+      } else if (!links.result || (links.pending && !pending)) {
+        links.result = position
+        links.pending = pending
+      }
+      if (skill) {
+        const id = bodyKey(skill)
+        if (!links.bodies?.[id]?.result || skill.bodyStatus === 'full') {
+          links.bodies = {...links.bodies, [id]:{result:position, bodyStatus:skill.bodyStatus}}
+        }
+      }
+      results.set(key, links)
     }
   }
 
@@ -111,6 +135,33 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
     if (turn && turn.id === turnId) return
     turn = { id: turnId, n: turns.length + 1, title: '', status, count: 0 }
     turns.push(turn)
+  }
+
+  function resolveCalls(rows, request) {
+    let catalog
+    for (const call of rows) {
+      if (call.kind !== 'skill') continue
+      catalog ??= skillsFor(snapshots[request.index])
+      const entry = resolveSkill(catalog, call)
+      if (entry) {
+        call.catalogName = entry.name
+        if (entry.path) call.catalogPath = entry.path
+      }
+    }
+  }
+
+  function extendCall(owner, event) {
+    owner.evidence.push(event)
+    const {request, evidence, callId} = owner
+    const rows = extractCalls(evidence).filter(c => c.callId === callId)
+    resolveCalls(rows, request)
+    const first = request.calls.findIndex(c => c.callId === callId)
+    request.calls = request.calls.filter(c => c.callId !== callId)
+    request.calls.splice(first, 0, ...rows.map(row => ({...row})))
+    const program = rows.find(c => c.program)
+    if (program && event.type === 'event_msg') context.setProgram(program, snapshots.at(-1))
+    if (!rows.some(c => c.status === 'pending')) openCalls.delete(callId)
+    return rows
   }
 
   function finish() {
@@ -128,16 +179,18 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
     if (pending && !filesOnly) {
       pending.calls = extractCalls(events)
       // 在证据产生时确定来源，避免后来新增的同名目录改变历史归属。
-      let catalog
+      resolveCalls(pending.calls, pending)
       for (const call of pending.calls) {
-        if (call.kind !== 'skill') continue
-        catalog ??= skillsFor(snapshots[pending.index])
-        const entry = resolveSkill(catalog, call)
-        if (entry) {
-          call.catalogName = entry.name
-          if (entry.path) call.catalogPath = entry.path
-        }
+        if (call.program) context.setProgram(call, snapshots.at(-1))
+        if (!call.callId || call.status !== 'pending' || (!call.program && !call.native)) continue
+        const callId = call.callId
+        const ids = new Set(pending.calls.filter(c => c.callId === callId && c.itemId).map(c => c.itemId))
+        const evidence = events.filter(({payload:p}) => p.call_id === callId ||
+          p.item?.parent_call_id === callId || ids.has(p.item?.id))
+        openCalls.set(callId, {callId, request:pending, evidence})
       }
+      // 只保留统计字段。原生读取正文和程序派发索引已用来关联片段。
+      pending.calls = pending.calls.map(row => ({...row}))
       pending.timing = timingFor(events, pending, requests[pending.index - 1])
       const summaries = []
       for (const { type, payload } of events) {
@@ -187,7 +240,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
     const start = last?.history === snap.history ? last.end : 0
     if (last?.pieces !== snap.pieces) tracks.push([])
     const track = tracks.at(-1)
-    indexResults(snap.pieces, start, snap.end)
+    indexResults(snap.pieces, last?.pieces === snap.pieces ? start : 0, snap.end)
     const additions = new Set()
     const injections = []
     for (let i = last?.pieces === snap.pieces ? start : 0; i < snap.end; i++) {
@@ -270,7 +323,9 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
         if (own) finish()
         if (filesOnly) continue
         for (const name of context.catalog) skillNames.add(name)
-        context = Object.assign(new Context(), { cwd: context.cwd })
+        openCalls.clear()
+        priorOpenIds.clear()
+        context = Object.assign(new Context(), { cwd: context.cwd, history:{start:requests.length} })
         context.step = requests.length
         if (Array.isArray(p.replacement_history)) {
           for (const [historyIndex, item] of p.replacement_history.entries()) {
@@ -305,18 +360,32 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
           base = null
         }
         context.step = before && !pending ? requests.length + 1 : requests.length
+        const owner = p.type.endsWith('_call_output') && openCalls.get(p.call_id)
+        let programResult
         if (p.type.endsWith('_call_output')) {
+          if (priorOpenIds.has(p.call_id)) return scan(files,id,filesOnly,signal,cursor)
           // 旧日志可能先发 token_count，后写回计划工具结果。
           const plan = own && p.type === 'function_call_output' && plans.get(p.call_id)
           if (plan) plan.accepted ??= planAccepted(p)
           // 本次返回本身可能就是读取成功的唯一证据。并发工具的返回按调用 ID 隔离。
-          context.skillEvidence = extractCalls([...events, event]).filter(c =>
+          const rows = owner ? extendCall(owner, event) : extractCalls([...events, event])
+          programResult = rows.find(c => c.program && c.callId === p.call_id)
+          context.skillEvidence = rows.filter(c =>
             c.kind === 'skill' && c.status === 'ok' && c.action.includes('读取') &&
-            (!c.callId || c.callId === p.call_id))
-          context.skillReads = context.skillEvidence.map(c => c.name)
+            c.callId === p.call_id)
         }
-        context.ingest(p, source)
-        if (own && !late) events.push(event)
+        context.ingest(p, source, programResult)
+        if (p.type.endsWith('_call_output')) {
+          for (const read of context.skillEvidence) {
+            if (read.bodyStatus !== 'ambiguous') continue
+            const key = locationKey(context.history, p.call_id)
+            const links = results.get(key)
+            const id = bodyKey(read)
+            if (!links?.bodies?.[id]) results.set(key, {...links, bodies:{...links?.bodies, [id]:{bodyStatus:'ambiguous'}}})
+          }
+          context.skillEvidence = undefined
+        }
+        if (own && !late && !owner) events.push(event)
         continue
       }
       if (!own) continue
@@ -353,6 +422,16 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
           if (filesOnly && !['CommandExecution','FileChange','ImageView'].includes(p.item?.type)) continue
           if (turn && p.item?.type === 'UserMessage' && !turn.title) {
             turn.title = shortTitle(blocks(p.item.content).map(blockText).find(Boolean))
+          }
+          if (!filesOnly && p.item) {
+            event.dispatchSource = {...source, digest:imageKey(line)}
+            const parent = p.item.parent_call_id || p.call_id || p.item.call_id
+            if (priorOpenIds.has(parent)) return scan(files,id,filesOnly,signal,cursor)
+            const owner = openCalls.get(parent)
+            if (owner) {
+              extendCall(owner, event)
+              continue
+            }
           }
           events.push(event)
         } else if (p.type === 'token_count' && p.info) {
@@ -400,7 +479,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
   // 只有用量和工具事件均已结算的完整行才能续读。半行和未完成的请求留给下次全量扫描。
   if (resumable && terminated && !pending && !before && !events.length) {
     // 保持旧版返回值不可变。续读只会追加当前轨道，旧轨道和片段内容继续共享。
-    const next = Object.assign(new Context(), context, { pieces:context.pieces.slice() })
+    const next = Object.assign(new Context(), context, { pieces:context.pieces.slice(), names:new Map(context.names) })
     const nextSnapshots = snapshots.map(s => s.pieces === context.pieces ? {...s,pieces:next.pieces} : s)
     const nextTracks = tracks.slice()
     if (tracks.length) nextTracks[tracks.length-1] = tracks.at(-1).slice()
@@ -409,7 +488,7 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
       requests, turns:turns.map(t => ({...t})), snapshots:nextSnapshots, seen, context:next,
       model, limit, base, skipped, lastTotal, directTurns, anonymousTurns, replacements, patchIds,
       compressed, effort, provider,
-      tracks:nextTracks, results:new Map(results), skillNames, plans
+      tracks:nextTracks, results:new Map(results), skillNames, plans, openIds:new Set([...priorOpenIds, ...openCalls.keys()])
     }
   }
   finish()
@@ -429,12 +508,22 @@ async function scan(files, id, filesOnly, signal, cursor, corrections) {
   const last = snapshots.at(-1)
   indexResults(latest.pieces, last?.pieces === latest.pieces ? last.end : 0, latest.end)
   // 工具结果一般进入下一步输入。按调用 ID 匹配，兼容并行执行和最后一步尚未发送的内容。
-  function link({callId, ...row}) {
-    return { ...row, result:results.get(callId) }
-  }
   const markers = planMilestones(plans)
   const linked = requests.map(r => {
-    const row = {...r,files:r.files.map(link),commands:r.commands.map(link)}
+    const lookup = id => results.get(locationKey(snapshots[r.index].history, id))
+    const link = ({callId, ...row}) => ({...row, result:lookup(callId)?.result})
+    const calls = r.calls.map(call => {
+      const links = lookup(call.callId)
+      const row = {...call}
+      if (links?.parameter) row.parameter = links.parameter
+      if (call.kind === 'skill') {
+        const body = links?.bodies?.[bodyKey(call)]
+        if (body?.result) row.result = body.result
+        if (call.native && call.status === 'ok') row.bodyStatus = body?.bodyStatus || 'missing'
+      } else if (links?.result) row.result = links.result
+      return row
+    })
+    const row = {...r,calls,files:r.files.map(link),commands:r.commands.map(link)}
     if (markers.has(r.index)) row.milestones = markers.get(r.index)
     return row
   })

@@ -36,6 +36,7 @@ const seconds = ms => ms == null ? '—' : ms < 1000 ? Math.round(ms)+'ms' : (ms
 const stamp = time => new Date(time).toLocaleTimeString('zh-CN',{hour12:false})
 const kinds = {skill:'Skill',plugin:'插件',app:'应用',mcp:'MCP',agent:'子代理',tool:'工具'}
 const statuses = {ok:'已确认',seen:'有线索',pending:'未见结果',failed:'失败'}
+const bodyStatuses = {full:'完整正文',partial:'部分正文',ambiguous:'正文归属不明',missing:'未见正文传回'}
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US')
 const pct = (n, total) => n == null || !total ? '—' : (n / total * 100).toFixed(1) + '%'
@@ -99,24 +100,22 @@ function scrollToCard(id) {
     block: 'start'
   })
 }
-function revealCategory(index, key, piece) {
+function revealCategory(index, key, piece, itemId) {
   if (key === 'other') return showDetail(data.requests[index])
   browserIndex = index
   following = false
   $('follow').classList.remove('on')
   $('stepPicker').value = index
-  openCategory(key, piece)
+  openCategory(key, piece, itemId)
   scrollToCard('browser')
 }
 function revealEvent(event) {
   if (!event) return
   selectRequest(event.index)
-  const request = current()
   if (event.cat) return revealCategory(event.index, event.cat, event.piece)
-  if (event.kind === '读取') {
-    const next = data.requests[request.index+1]
-    const injection = next?.injections.find(x => x.name === event.name)
-    if (injection) return revealCategory(next.index, 'skill', injection.piece)
+  if (event.result) {
+    const {request,kind,piece} = event.result
+    return revealCategory(request, groupKey(kind), piece)
   }
   if (event.kind === '压缩' && data.requests[event.index+1]?.compressed) {
     return revealCategory(event.index+1, 'injected')
@@ -187,7 +186,7 @@ function buildEvents() {
   eventRows = []
   for (const r of data.requests) {
     const prev = data.requests[r.index-1], next = data.requests[r.index+1]
-    const add = (kind,name,n,cat,piece) => eventRows.push({kind,name,n,cat,piece,index:r.index,id:eventRows.length})
+    const add = (kind,name,n,cat,piece,result) => eventRows.push({kind,name,n,cat,piece,result,index:r.index,id:eventRows.length})
     if (!r.compressed) {
       for (const x of r.injections) add('注入',x.name,x.n,groupKey(x.kind),x.piece)
     }
@@ -198,7 +197,10 @@ function buildEvents() {
     for (const c of r.calls) {
       if (c.kind === 'agent') add('协作', c.action+' · '+c.name)
       if (/request_user_input/.test(c.action)) add('提问','向用户提问')
-      if (c.kind === 'skill' && c.status === 'ok' && c.action.includes('读取')) add('读取','Skill · '+c.name)
+      if (c.kind === 'skill' && c.status === 'ok' && c.action.includes('读取')) {
+        const title = ['Skill',skillName(c),bodyStatuses[c.bodyStatus]].filter(Boolean).join(' · ')
+        add('读取',title,null,null,null,c.result)
+      }
     }
   }
 }
@@ -264,13 +266,20 @@ function filterCalls() {
   const kind = $('kind').value
   $('callCounts').querySelectorAll('button').forEach(b => b.classList.toggle('on',b.dataset.kind === kind && b.dataset.name.toLowerCase() === q))
   const results = rows.filter(c => (!kind || kind === c.kind || c.sources?.[kind]) &&
-    [c.kind === 'skill' ? skillName(c) : c.name,c.action,c.evidence,c.path].some(x=>x?.toLowerCase().includes(q)))
+    [c.kind === 'skill' ? skillName(c) : c.name,c.action,c.evidence,c.path,...Object.values(c.sources || {})]
+      .some(x=>x?.toLowerCase().includes(q)))
   $('callList').innerHTML = results.slice().reverse().map(c => {
     const name = c.kind === 'skill' ? skillName(c) : c.name
     const title = name === c.action ? esc(name) : esc(name)+' · '+esc(c.action)
+    const jumpTo = (target, label) => target ?
+      `<button data-category="${groupKey(target.kind)}" data-req="${target.request}" data-fragment="${target.piece}"
+        data-dispatch="${esc(c.itemId)}" title="定位到片段 #${target.piece+1}">${label} ${icon('right')}</button>` : ''
+    const links = c.hint ? jumpTo(c.parameter,'脚本') :
+      jumpTo(c.parameter,'参数') + jumpTo(c.result,c.result?.kind === 'skill' ? '正文' : '返回')
+    const detail = [c.evidence,bodyStatuses[c.bodyStatus],!c.counted && c.kind !== 'skill' && '不另计次数'].filter(Boolean)
     return `<div class="call"><span class="tag ${c.kind}">${c.program ? '程序' : kinds[c.kind]}</span><div>
       <b>${title}</b><span class="status ${c.status}">${statuses[c.status]}</span>
-      <small>${esc(c.evidence)}${!c.counted && c.kind !== 'skill' ? ' · 不另计次数' : ''}</small></div>
+      <small>${detail.map(esc).join(' · ')}</small>${links ? '<div class="callTargets">'+links+'</div>' : ''}</div>
       <button data-jump="${c.index}" title="定位到第 ${c.turn} 轮第 ${c.seq} 次请求">${c.turn} 轮 #${c.seq}</button></div>`
   }).join('') || empty(rows.length ? '没有符合筛选条件的记录' : '此范围内没有调用记录')
 }
@@ -564,7 +573,7 @@ document.addEventListener('click',e => {
   if (category) {
     const index = Number(category.dataset.req)
     if (selected !== index || following) selectRequest(index,selected !== index)
-    revealCategory(index, category.dataset.category)
+    revealCategory(index, category.dataset.category, Number(category.dataset.fragment), category.dataset.dispatch)
   }
   if (session) {
     dialog.close()

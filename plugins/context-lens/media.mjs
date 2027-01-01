@@ -47,7 +47,7 @@ export function imageKey(value) {
 }
 
 // 位置只在服务端扫描时创建。普通日志直接定位，压缩日志按解压后的字节区间流式读取。
-async function readRecord({ file, start, end }) {
+export async function readRecord({ file, start, end, digest }) {
   const compressed = file.endsWith('.zst')
   const stream = createReadStream(file, compressed ? {} : { start, end:end-1 })
   const input = compressed ? stream.pipe(createZstdDecompress()) : stream
@@ -58,7 +58,11 @@ async function readRecord({ file, start, end }) {
     for await (const chunk of input) {
       const next = position + chunk.length
       if (next > start) parts.push(chunk.subarray(Math.max(0, start-position), end-position))
-      if (next >= end) return JSON.parse(Buffer.concat(parts).toString('utf8'))
+      if (next >= end) {
+        const line = Buffer.concat(parts).toString('utf8')
+        if (digest && imageKey(line) !== digest) throw new Error('执行记录已变化，请刷新会话。')
+        return JSON.parse(line)
+      }
       position = next
     }
   } finally {

@@ -233,7 +233,7 @@
           const delta = perBin || row.timed ? '+'+exact(row.delta) : '—'
           const text = perBin ? `${stamp(row.first)}${row.last===row.first?'':' – '+stamp(row.last)} · ${row.steps} 步`
             : [row.timed+' 步',row.missing && row.missing+' 步缺少输入',row.untimed && row.untimed+' 步缺少时间'].filter(Boolean).join(' · ')
-          return `<div class="pulse-agent" data-agent="${esc(row.id)}">
+          return `<div class="pulse-agent${perBin && row.delta > 0 ? ' pulse-positive' : ''}" data-agent="${esc(row.id)}">
             <span>${memberButton(row.id)}${row.inherited?' · 含继承起点':''}<small>${text}</small></span>
             <b>${delta}</b>${perBin && globalThis.document?.querySelector('#files .card-head') ? `<button data-files-for="${esc(row.id)}">文件</button>` : ''}</div>`
         }

@@ -1,11 +1,11 @@
 import { tokens, tokenizer } from './tokenizer.mjs'
 import { imageMetadata, estimateFromMetadata } from './images.mjs'
-import { imageKey, imageUrl, readImage } from './media.mjs'
+import { imageKey, imageUrl, readImage, readRecord } from './media.mjs'
 import { splitMessage } from './segments.mjs'
 import { createHash } from 'node:crypto'
 import { workspacePath } from './activity.mjs'
 import { blockText, skillHeaders } from './calls.mjs'
-import { parseCatalog, skillDetail, catalogWithBodies } from './skills.mjs'
+import { parseCatalog, skillDetail, catalogWithBodies, nativeSkillBodies } from './skills.mjs'
 export { skillsFor, resolveSkill } from './skills.mjs'
 
 const contentType = block => typeof block?.type === 'string' ? block.type : ''
@@ -38,13 +38,9 @@ function toolSummary(args, cwd) {
   }
 }
 
-function nativeSkillBody(value) {
-  if (typeof value === 'string') {
-    if (!value.trimStart().startsWith('{')) return false
-    try { value = JSON.parse(value) } catch { return false }
-  }
-  return typeof value?.contents === 'string' && value.contents.trim() &&
-    (!value.resource || /(?:^|[\\/])SKILL\.md$/i.test(value.resource))
+function programName({dispatches}) {
+  const names = [...new Set(dispatches.map(d => d.name))]
+  return names.slice(0, 3).join(' + ') || 'functions.exec'
 }
 
 // 一份历史只保存一次。快照用末尾序号定位，压缩后换用新的历史数组。
@@ -126,7 +122,25 @@ export class Context {
     this.pieces.push(piece)
   }
 
-  ingest(p, source) {
+  setProgram({callId, execution}, last) {
+    const info = this.names.get(callId)
+    if (!info?.program) return
+    const name = programName(execution)
+    this.names.set(callId, {...info, name, execution})
+    const visible = last?.history === this.history ? last.end : 0
+    // 跨请求补到的派发只更新新轨道，已展示过的分步返回保留原来的证据。
+    if (info.index < visible && last.pieces === this.pieces) this.pieces = this.pieces.slice()
+    for (let i = info.index; i < this.pieces.length; i++) {
+      const piece = this.pieces[i]
+      if (piece.callId !== callId || piece.pending || (i < visible && piece.kind !== 'calls')) continue
+      let label = piece.label
+      if (piece.kind === 'calls') label = name + ' · 参数'
+      if (piece.kind === 'results' && !piece.unparsed && !piece.media) label = name + ' · 返回'
+      this.pieces[i] = {...piece, label:label.slice(0,110), execution}
+    }
+  }
+
+  ingest(p, source, programResult) {
     if (typeof p?.type !== 'string') {
       this.unparsed('summary', '压缩历史', p)
       return
@@ -160,29 +174,40 @@ export class Context {
         }
       }
     } else if (p.type.endsWith('_call_output')) {
-      const {name:label = '工具', summary} = this.names.get(p.call_id) || {}
+      const {name = '工具', summary, execution} = this.names.get(p.call_id) || {}
+      const partial = programResult?.status === 'pending' && programResult.execution
+      const label = partial ? programName(partial) : name
       const start = this.pieces.length
       const output = Array.isArray(p.output) ? p.output : [p.output]
-      const native = this.skillEvidence?.filter(e => e.native && e.callId === p.call_id && e.status === 'ok')
+      const reads = this.skillEvidence?.filter(e => e.status === 'ok' && e.callId === p.call_id) || []
+      const native = reads.filter(e => e.native)
+      const commands = reads.filter(e => !e.native)
       for (const [part, c] of output.entries()) {
-        const text = blockText(c)
-        const raw = text ?? (c?.type == null && c?.text == null ? c : null)
-        if (native?.length === 1 && nativeSkillBody(raw)) {
-          this.add('skill', 'Skill · ' + native[0].name, typeof raw === 'string' ? raw : JSON.stringify(raw), native[0])
-          continue
-        }
+        const text = blockText(c) ?? (native.length && c?.type == null && typeof c?.contents === 'string' ? JSON.stringify(c) : undefined)
         if (mediaType(c)) this.attachment(c, 'results', source, part)
         else if (text !== undefined) {
-          const headers = this.skillReads?.length
-            ? skillHeaders(text).filter(match => this.skillReads.includes(match[1]))
+          const bodies = native.length ? nativeSkillBodies(text, native) : []
+          if (bodies.length) {
+            let offset = 0
+            for (const { start, end, read, bodyStatus } of bodies) {
+              this.add('results', label + ' · 返回', text.slice(offset, start))
+              const suffix = bodyStatus === 'partial' ? '（部分正文）' : ''
+              this.add('skill', 'Skill · ' + read.name + suffix, text.slice(start, end), { ...read, bodyStatus })
+              offset = end
+            }
+            this.add('results', label + ' · 返回', text.slice(offset))
+            continue
+          }
+          const headers = commands.length
+            ? skillHeaders(text).filter(match => commands.some(e => e.name === match[1]))
             : []
           if (!headers.length) this.add('results', label + ' · 返回', text)
           else {
             this.add('results', label + ' · 返回', text.slice(0, headers[0].index))
             for (const [i, header] of headers.entries()) {
-              const reads = this.skillEvidence?.filter(e => e.name === header[1])
+              const reads = commands.filter(e => e.name === header[1])
               this.add('skill', 'Skill · ' + header[1], text.slice(header.index, headers[i + 1]?.index),
-                reads?.length === 1 ? reads[0] : undefined)
+                reads.length === 1 ? reads[0] : undefined)
             }
           }
         }
@@ -191,20 +216,23 @@ export class Context {
       // 一次调用可能有多个文本块或附件，保留关联供事件定位。
       for (let i = start; i < this.pieces.length; i++) {
         this.pieces[i].callId = p.call_id
+        if (partial) this.pieces[i].pending = true
+        if (partial || execution) this.pieces[i].execution = partial || execution
         if (summary && this.pieces[i].kind === 'results') this.pieces[i].summary = summary
       }
     } else if (p.type.endsWith('_call')) {
-      let name = [p.namespace, p.name].filter(Boolean).join('.') || p.type
-      if (p.name === 'exec') {
-        const input = typeof p.input === 'string' ? p.input : ''
-        const nested = [...new Set(Array.from(input.matchAll(/\btools\.([\w$]+)\s*\(/g), m => m[1]))]
-        if (nested.length) name = nested.slice(0, 3).join(' + ')
-      }
+      const program = p.type === 'custom_tool_call' && p.name === 'exec'
+      const name = program ? 'functions.exec' : [p.namespace, p.name].filter(Boolean).join('.') || p.type
       const args = p.input || p.arguments || p.action || ''
       const summary = toolSummary(args, this.cwd)
-      if (p.call_id) this.names.set(p.call_id, { name, summary })
-      this.add('calls', name + ' · 参数', name + (typeof args === 'string' ? args : JSON.stringify(args)))
-      if (summary) this.pieces.at(-1).summary = summary
+      const callId = p.call_id || p.id
+      if (callId) this.names.set(callId, { name, summary, program, index:this.pieces.length })
+      const text = typeof args === 'string' ? args : JSON.stringify(args)
+      this.add('calls', name + ' · 参数', program && text ? text : name + text)
+      const piece = this.pieces.at(-1)
+      if (callId) piece.callId = callId
+      if (program) piece.program = true
+      if (summary) piece.summary = summary
     } else if (p.type === 'compaction') {
       this.add('summary', '压缩摘要', p.summary_text == null || p.summary_text === '' ? p.text : p.summary_text)
     }
@@ -278,14 +306,57 @@ export function explain(snap, prev, input) {
   if (parts.other) items.push({ kind: 'other', label: '未归因', total: parts.other, added: null, count: null })
   return { items: items.sort((a,b) => b.total - a.total), reset, media:snap.media, images, imageTokens, raw, scale, encoding:snap.encoding, fallback:snap.fallback }
 }
+function dispatchSummary({dispatches}) {
+  const groups = new Map()
+  for (const {name, status, sources} of dispatches) {
+    const key = JSON.stringify([name, sources])
+    if (!groups.has(key)) groups.set(key, { name, count:0, failed:0, sources })
+    const group = groups.get(key)
+    group.count++
+    if (status === 'failed') group.failed++
+  }
+  return [...groups.values()]
+}
+
+// 只对有明确 MCP 全名和唯一来源的历史定义补充来源。
+function definitionSources(items) {
+  const origins = new Map()
+  const definitions = new Map()
+  for (const item of items) {
+    if (item.kind === 'definitions' && item.label.startsWith('mcp__')) {
+      const key = item.label.replace('.', '__')
+      definitions.set(key, definitions.has(key) ? null : item)
+    }
+    for (const {name, sources} of item.dispatches || []) {
+      if (!sources?.mcp || !definitions.has(name)) continue
+      const prior = origins.get(name)
+      if (prior === undefined) origins.set(name, sources)
+      else if (prior && (prior.app !== sources.app || prior.plugin !== sources.plugin || prior.mcp !== sources.mcp)) {
+        origins.set(name, null)
+      }
+    }
+  }
+  for (const [key, sources] of origins) {
+    const item = definitions.get(key)
+    if (item && sources) item.sources = sources
+  }
+}
+
 // 比较文本指纹和出现次数。压缩后被保留的同一条消息不会重新计作新增。
 export function browse(snap, previous) {
-  function entry({kind, label, n, step, text, key, summary, unparsed}, i) {
+  const summaries = new Map()
+  function entry({kind, label, n, step, text, key, summary, unparsed, callId, execution, program}, i) {
     const item = { i, kind, label, n, step, key }
+    if (callId) item.callId = callId
+    if (execution?.dispatches.length) {
+      if (!summaries.has(execution)) summaries.set(execution, dispatchSummary(execution))
+      item.dispatches = summaries.get(execution)
+    }
     if (unparsed) item.unparsed = true
     // 列表只带短摘要，原文在展开后分段读取。
     if (text && ['assistant', 'user', 'calls', 'results'].includes(kind)) {
-      const content = summary || text.slice(kind === 'calls' ? label.split(' · ')[0].length : 0, 240)
+      const content = program ? label.split(' · ')[0] :
+        summary || text.slice(kind === 'calls' ? label.split(' · ')[0].length : 0, 240)
       item.preview = content.replace(/\s+/g, ' ').trim().slice(0, 84)
     }
     return item
@@ -310,16 +381,49 @@ export function browse(snap, previous) {
       removed.push({ ...entry(previous.pieces[i], i), removed:true })
     }
   }
+  definitionSources(items)
   return { items, removed, raw: items.reduce((sum,x) => sum + x.n, 0), media:snap.media, encoding:snap.encoding, fallback:snap.fallback }
 }
 
-export function readPiece(snap, index, offset) {
+function withDispatches(result, {dispatches, hints}) {
+  if (hints.length) result.hints = hints
+  if (dispatches.length) result.dispatches = dispatches.map(({source, ...detail}) => detail)
+  return result
+}
+
+async function readDispatch(source, offset) {
+  let item
+  try { item = (await readRecord(source)).payload.item } catch {
+    throw new Error('执行记录已变化或无法读取，请刷新会话。')
+  }
+  const parameter = item.arguments ?? item.input ?? item.command ?? item.action ?? item.path ?? item.changes
+  const result = item.result ?? item.output ?? item.aggregated_output ?? item.error ?? item.failure ?? item.stdout ?? item.stderr
+  const chunk = { more:false }
+  const end = offset + 12000
+  for (const [key, value] of [['parameter', parameter], ['result', result]]) {
+    if (value == null) continue
+    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+    chunk[key] = text.slice(offset, end)
+    if (text.length > end) chunk.more = true
+  }
+  if (chunk.more) chunk.next = end
+  return chunk
+}
+
+export function readPiece(snap, index, offset, dispatch) {
   const piece = snap.pieces[index]
   if (!piece || index >= snap.end || !Number.isInteger(index) || !Number.isSafeInteger(offset) || offset < 0) {
     throw new Error('上下文条目不存在，请刷新。')
   }
-  if (piece.source) return readImage(piece.source, piece.key)
-  if (piece.url) return { image: piece.url }
+  if (dispatch != null) {
+    const entry = piece.execution?.dispatches[dispatch]
+    if (!Number.isSafeInteger(dispatch) || dispatch < 0 || !entry) throw new Error('找不到这次派发。')
+    return readDispatch(entry.source, offset)
+  }
+  if (piece.source || piece.url) {
+    const image = piece.source ? readImage(piece.source, piece.key) : { image:piece.url }
+    return !offset && piece.execution ? Promise.resolve(image).then(data => withDispatches(data, piece.execution)) : image
+  }
   let text = piece.text || (piece.unparsed ? '日志中的此内容块无法解析，未计入文本估值。' : '日志没有提供可预览的媒体内容。')
   if (piece.kind === 'definitions' && text.startsWith('{')) {
     try { text = JSON.stringify(JSON.parse(text), null, 2) } catch { /* 保留记录的原文 */ }
@@ -330,5 +434,6 @@ export function readPiece(snap, index, offset) {
     result.skills = catalogWithBodies(snap, index)
   }
   if (!offset && piece.kind === 'skill') result.skill = skillDetail(snap, index)
+  if (!offset && piece.execution) return withDispatches(result, piece.execution)
   return result
 }

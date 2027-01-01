@@ -9,6 +9,8 @@
   gap: 6px;
 }
 #network .net-hint { flex: 1; font-size: 13px; }
+#network .net-caption label { display:inline-flex; align-items:center; gap:4px; margin-right:10px; cursor:pointer }
+#network .net-caption input { width:14px; height:14px; margin:0; accent-color:var(--blue); cursor:pointer }
 .net-refresh-error {
   display:flex; align-items:center; gap:6px; margin:8px 0; padding:5px 8px; border-radius:5px;
   font-size:12px; color:var(--warn); background:color-mix(in srgb,var(--orange) 10%,var(--panel));

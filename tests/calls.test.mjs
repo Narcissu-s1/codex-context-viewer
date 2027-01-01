@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { extractCalls } from '../plugins/context-lens/calls.mjs'
 import { activityFor } from '../plugins/context-lens/activity.mjs'
+import { analyze } from '../plugins/context-lens/analyze.mjs'
+import { browse, readPiece } from '../plugins/context-lens/context.mjs'
 
 const response = payload => ({type:'response_item', payload})
 const call = (call_id, name = 'exec_command', fields) => response({type:'function_call', call_id, name, ...fields})
@@ -15,6 +20,16 @@ const patch = (call_id, body) => response({type:'custom_tool_call',call_id,name:
   input:'*** Begin Patch\n'+body+'\n*** End Patch'})
 const patchResult = (call_id, output) => response({type:'custom_tool_call_output',call_id,output})
 const success = files => 'Success. Updated the following files:\n'+files+'\n'
+const usage = response_id => ({type:'token_usage_record',payload:{response_id,model:'gpt-5',usage:{input_tokens:500}}})
+
+async function programHistory(t, events) {
+  const directory = mkdtempSync(join(tmpdir(),'lens-dispatch-'))
+  t.after(() => rmSync(directory,{recursive:true,force:true}))
+  const file = join(directory,'rollout.jsonl')
+  const lines = [{type:'session_meta',payload:{id:'test'}}, ...events]
+  writeFileSync(file, lines.map(e => JSON.stringify(e)).join('\n') + '\n')
+  return {file, ...await analyze([file],'test')}
+}
 
 test('补丁只用实际执行证据，重复结构化记录覆盖原始补丁且保留外层调用', () => {
   const add = patch('a','*** Add File: notes.md\n+old')
@@ -29,6 +44,13 @@ test('补丁只用实际执行证据，重复结构化记录覆盖原始补丁�
     const [row] = files([add,done('inner',{...item.payload.item,status}),result])
     assert.notEqual(row.status,'ok')
     assert.equal(row.added,undefined)
+  }
+  for (const field of ['isError','is_error']) {
+    for (const status of [undefined,'completed']) {
+      const [row] = files([add,done('inner',{...item.payload.item,status,[field]:true}),result])
+      assert.equal(row.status,'failed')
+      assert.equal(row.added,undefined)
+    }
   }
   assert.equal(files([program('outer', 'text("tools.apply_patch()")'),returned('outer')]).length,0)
   assert.equal(files([response({type:'message',role:'user',content:add.payload.input})]).length,0)
@@ -128,6 +150,98 @@ test('无派发的程序单计一次，未执行的脚本分支仅为线索，�
   assert.deepEqual(counted(rows).map(r => r.callId), ['first','second','third'])
   assert.deepEqual(rows.filter(r => r.hint).map(r => [r.name,r.status,r.counted]), [['skills','seen',false]])
   assert.equal(skills(rows).length, 0)
+})
+
+test('并发程序按 ID 显示真实派发和唯一来源，展开才读取明细，日志重写后不串到其他记录', async t => {
+  const definitions = response({type:'additional_tools', tools:[
+    {type:'namespace', name:'mcp__books', tools:[{name:'read'}]}, {name:'read'}
+  ]})
+  const script = 'if (false) await tools.ghost({}); await tools.mcp__books__read({})'
+  const mcp = (id, parent_call_id, server, pluginId, extra) => done(id, {
+    type:'McpToolCall', tool:'read', parent_call_id, server, pluginId, arguments:{name:id}, ...extra
+  })
+  const first = mcp('first','A','books','reader@market',{appName:'书架', result:'内层正文'.repeat(8000)})
+  const {file, requests, snapshots:[before, after,, changed]} = await programHistory(t, [
+    definitions, program('A',script), program('B','await tools.mcp__news__read({})'), usage('a'),
+    first, mcp('other','B','news','publisher'), first,
+    mcp('failed','A','books','reader@market',{appName:'书架', isError:true}),
+    patchResult('B','乙'), patchResult('A','甲'), usage('b'),
+    program('C',script), usage('c'), mcp('third','C','books','other'), returned('C'), usage('d')
+  ])
+  assert.equal(browse(before).items[0].sources,undefined)
+  const {items, raw} = browse(after)
+  assert.deepEqual(items[0].sources,{mcp:'books',plugin:'reader',app:'书架'})
+  assert.equal(items[1].sources,undefined)
+  assert.equal(JSON.stringify(items).includes('ghost'),false)
+  assert.equal(JSON.stringify(requests).includes('内层正文'),false)
+  assert.equal(JSON.stringify(items).includes('内层正文'),false)
+  assert.equal(raw,requests[1].raw)
+  const rows = counted(requests[0].calls)
+  assert.equal(rows.length,3)
+  for (const row of rows) {
+    const a = row.callId === 'A'
+    const name = a ? 'mcp__books__read' : 'mcp__news__read'
+    assert.deepEqual(row.parameter,{request:1,kind:'calls',piece:a ? 2 : 3})
+    assert.deepEqual(row.result,{request:1,kind:'results',piece:a ? 5 : 4})
+    for (const target of [row.parameter, row.result]) {
+      const item = items[target.piece]
+      assert.equal(item.callId,row.callId)
+      assert.deepEqual(item.dispatches,[{name,count:a ? 2 : 1,failed:a ? 1 : 0,sources:row.sources}])
+      assert.equal(item.label,name + (target === row.parameter ? ' · 参数' : ' · 返回'))
+    }
+  }
+  const detail = await readPiece(after,2,0)
+  assert.equal(detail.text,script)
+  assert.deepEqual(detail.hints,['ghost'])
+  assert.deepEqual(detail.dispatches.map(d => [d.itemId,d.status]),[['first','ok'],['failed','failed']])
+  assert.equal(detail.dispatches[0].parameter,undefined)
+  assert.equal(detail.dispatches[0].source,undefined)
+  const firstPage = await readPiece(after,2,0,0)
+  assert.equal(JSON.parse(firstPage.parameter).name,'first')
+  assert.equal(firstPage.more,true)
+  const secondPage = await readPiece(after,2,firstPage.next,0)
+  const lastPage = await readPiece(after,2,secondPage.next,0)
+  assert.equal(firstPage.result+secondPage.result+lastPage.result,first.payload.item.result)
+  assert.equal(lastPage.more,false)
+  assert.equal((await readPiece(after,5,0)).text,'甲')
+  assert.equal(readPiece(after,2,1).dispatches,undefined)
+  assert.equal(browse(changed).items[0].sources,undefined)
+  writeFileSync(file,'{}\n')
+  await assert.rejects(readPiece(after,2,0,0),/执行记录已变化/)
+})
+
+test('程序派发列表按执行项读取，第 33 项仍可定位，索引不得越过该程序', async t => {
+  const events = Array.from({length:33}, (_,i) => done('item'+i,{parent_call_id:'A',command:'echo '+i}))
+  const {snapshots:[,after]} = await programHistory(t,[program('A','tools.exec_command({})'),usage('a'),
+    ...events,returned('A'),usage('b')])
+  assert.equal(readPiece(after,0,0).dispatches.length,33)
+  assert.equal((await readPiece(after,0,0,32)).parameter,'echo 32')
+  assert.throws(() => readPiece(after,0,0,33),/找不到这次派发/)
+})
+
+test('迟到派发归发起请求，旧快照和压缩后的同 ID 调用不共享证据', async t => {
+  const dispatch = done('item',{parent_call_id:'A',command:'echo hello',aggregated_output:'hello'})
+  const {requests, snapshots} = await programHistory(t, [
+    program('A','if (false) tools.ghost({})'), usage('a'), patchResult('A','Script running'), usage('b'),
+    dispatch, dispatch, patchResult('A','完成'), usage('c'),
+    {type:'compacted',payload:{message:'摘要'}}, program('A','tools.other({})'), usage('d'), usage('e')
+  ])
+  const old = browse(snapshots[1]).items
+  assert.equal(old[0].label,'functions.exec · 参数')
+  assert.equal(old[0].dispatches,undefined)
+  assert.deepEqual((await readPiece(snapshots[1],0,0)).hints,['ghost'])
+  const current = browse(snapshots[2]).items
+  assert.equal(current[0].label,'exec_command · 参数')
+  assert.equal(current[1].dispatches,undefined)
+  assert.equal(current[2].dispatches[0].count,1)
+  assert.equal(counted(requests[0].calls).length,1)
+  assert.equal(counted(requests[1].calls).length,0)
+  assert.equal(counted(requests[0].calls)[0].itemId,'item')
+  assert.deepEqual(counted(requests[0].calls)[0].parameter,{request:2,kind:'calls',piece:0})
+  assert.deepEqual(counted(requests[0].calls)[0].result,{request:2,kind:'results',piece:2})
+  assert.equal(requests[3].calls[0].result,undefined)
+  assert.deepEqual(requests[3].calls[0].parameter,{request:4,kind:'calls',piece:1})
+  assert.equal(browse(snapshots[4]).items[1].label,'functions.exec · 参数')
 })
 
 test('原生读取支持独立命名空间、点号和双下划线，并保留提供方、路径和证据来源', () => {

@@ -97,7 +97,8 @@ function recordNative(input, output, status, evidence, add) {
   }
   const description = {failed:'返回失败', pending:'尚未返回', ok:'返回了技能正文', seen:'未返回可核对的技能正文'}
   add('tool', 'skills', 'read', status, evidence)
-  add('skill', name, status === 'ok' ? '读取 SKILL.md' : '尝试读取', status, 'skills.read ' + description[status], extra)
+  const row = add('skill', name, status === 'ok' ? '读取 SKILL.md' : '尝试读取', status, 'skills.read ' + description[status], extra)
+  if (status === 'ok') Object.defineProperty(row, 'skillText', {value:contents || text})
 }
 
 function toolKey(server, method) {
@@ -157,11 +158,12 @@ function recordItem(item, key, call, add) {
     const app = item.appName ?? item.app_name
     const source = 'MCP · ' + server + '.' + method
     // 保留同一派发的所有身份，界面可按任一身份筛选，调用只占一行。
-    const sources = {mcp:server}
+    const sources = {}
+    if (item.server) sources.mcp = item.server
     if (plugin) sources.plugin = plugin
     if (app) sources.app = app
     const kind = app ? 'app' : plugin ? 'plugin' : 'mcp'
-    add(kind, sources[kind], item.actionName || method, status,
+    add(kind, sources[kind] || server, item.actionName || method, status,
       source + (app && plugin ? ' · 插件 ' + plugin : ''), {sources})
   } else if (key === 'collaboration') {
     add('agent', item.agent_path || 'collaboration', call?.payload.name || item.tool || item.kind || 'agent', status, item.type)
@@ -197,6 +199,7 @@ export function extractCalls(events) {
     if (callId) row.callId = callId
     if (itemId) row.itemId = itemId
     rows.push(row)
+    return row
   }
 
   for (const [index, event] of events.entries()) {
@@ -241,7 +244,7 @@ export function extractCalls(events) {
     }
     if (!call || (call.output && callStatus(call.payload, call.output) !== 'pending')) continue
     call.output = p
-    call.end = index
+    if (callStatus(call.payload, p) !== 'pending') call.end = index
   }
   const unmatched = []
   for (const entry of items) {
@@ -267,21 +270,28 @@ export function extractCalls(events) {
     callId = call.id
     itemId = undefined
     const status = callStatus(payload, output)
+    let programRow
     if (program) {
       const dispatched = new Set(call.items.map(entry => entry.key))
       const evidence = call.items.length ? '外层程序 · 已记录 ' + call.items.length + ' 次派发，程序不重复计入' :
         (output ? '程序已返回，未见独立派发记录' : '程序尚未返回，未见独立派发记录')
-      add('tool', 'functions', 'exec', status, evidence, {program:true, counted:!call.items.length})
-      for (const action of new Set(nestedCalls(String(payload.input ?? '')))) {
-        if (dispatched.has(action)) continue
+      programRow = add('tool', 'functions', 'exec', status, evidence, {program:true, counted:!call.items.length})
+      const hints = [...new Set(nestedCalls(String(payload.input ?? '')))].filter(name => !dispatched.has(name))
+      Object.defineProperty(programRow, 'execution', {value:{dispatches:[], hints}})
+      for (const action of hints) {
         recordCall(action, '', 'seen', '仅在 exec 脚本中出现，无法确认执行', add, {counted:false, hint:true})
       }
     }
     if (call.items.length) {
       // 同一直接调用只有一次。程序内部的执行项各自有独立 ID。
-      for (const {item, key} of program ? call.items : call.items.slice(0,1)) {
+      for (const {item, key, index} of program ? call.items : call.items.slice(0,1)) {
         itemId = item.id
+        const first = rows.length
         recordItem(item, key, program ? null : call, add)
+        if (program) {
+          const {status, sources} = rows[first]
+          programRow.execution.dispatches.push({name:key, itemId, status, sources, source:events[index].dispatchSource})
+        }
       }
     } else if (!program) {
       const evidence = output ? '有调用与返回记录' : '仅有调用记录，未见返回'

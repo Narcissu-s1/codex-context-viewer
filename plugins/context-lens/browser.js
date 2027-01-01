@@ -31,14 +31,14 @@ function highlightBand(key) {
     part.classList.toggle('dim', !!key && key !== part.dataset.band)
   }
 }
-async function openCategory(key, pieceIndex) {
+async function openCategory(key, pieceIndex, itemId) {
   dna = false
   $('dna').setAttribute('aria-pressed', 'false')
   changes = 'full'
   modeButtons('changes', changes)
   if (Number.isInteger(pieceIndex)) browsePrefs.delete(key)
   setBrowserFocus(key)
-  await renderBrowser(browserIndex, { key, pieceIndex })
+  await renderBrowser(browserIndex, { key, pieceIndex, itemId })
 }
 function revealEntry(el) {
   const box = browseList.getBoundingClientRect(), item = el.getBoundingClientRect()
@@ -48,28 +48,36 @@ function revealEntry(el) {
 }
 
 // 将日志当作纯文本解析，只生成固定的排版标签，不加载外部链接、图片或 HTML。
-function renderMarkdown(text) {
+function renderMarkdown(text, blocks) {
   const inline = line => esc(line).replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*/g,
     (_, code, bold, strike, italic) => code ? `<code>${code}</code>` : bold ? `<b>${bold}</b>` :
       strike ? `<s>${strike}</s>` : `<i>${italic}</i>`)
-  const lines = text.split(/\r?\n/)
+  const lines = text.split('\n')
   const html = []
-  let paragraph = [], list = '', fence = '', code = []
+  let paragraph = [], list = '', fence = '', language, start
+  function finishCode(end, closed) {
+    let code = lines.slice(start, end).join('\n')
+    if (closed) code = code.replace(/\r$/, '')
+    if (blocks) {
+      blocks.push({ language, code, closed })
+      html.push('<div class="mdCode"></div>')
+    } else html.push('<pre>' + esc(code) + '</pre>')
+    fence = ''
+  }
   function flush() {
     if (paragraph.length) html.push('<p>' + paragraph.map(inline).join('<br>') + '</p>')
     paragraph = []
     if (list) html.push('</' + list + '>')
     list = ''
   }
-  for (const line of lines) {
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.replace(/\r$/, '')
     if (fence) {
-      if (!line.trimStart().startsWith(fence)) { code.push(line); continue }
-      html.push('<pre>' + esc(code.join('\n')) + '</pre>')
-      fence = ''
-      code = []
+      const close = line.match(/^\s*(`{3,}|~{3,})\s*$/)
+      if (close?.[1].startsWith(fence)) finishCode(index, true)
       continue
     }
-    const block = line.match(/^\s*(`{3,}|~{3,})/), heading = line.match(/^(#{1,6})\s+(.+)/)
+    const block = line.match(/^\s*(`{3,}|~{3,})\s*(\S*)/), heading = line.match(/^(#{1,6})\s+(.+)/)
     const bullet = line.match(/^\s*([-+*]|\d+\.)\s+(.+)/)
     if (bullet) {
       const tag = bullet[1].length > 1 ? 'ol' : 'ul'
@@ -77,8 +85,11 @@ function renderMarkdown(text) {
       html.push('<li>' + inline(bullet[2]) + '</li>')
     } else if (heading || block || !line.trim() || /^>\s?|^(-{3,}|\*{3,})\s*$/.test(line)) {
       flush()
-      if (block) fence = block[1]
-      else if (heading) html.push(`<div class="mdTitle md${heading[1].length}">${inline(heading[2])}</div>`)
+      if (block) {
+        fence = block[1]
+        language = block[2] || '代码'
+        start = index + 1
+      } else if (heading) html.push(`<div class="mdTitle md${heading[1].length}">${inline(heading[2])}</div>`)
       else if (line.startsWith('>')) html.push('<blockquote>' + inline(line.slice(1)) + '</blockquote>')
       else if (line.trim()) html.push('<hr>')
     } else {
@@ -87,14 +98,32 @@ function renderMarkdown(text) {
     }
   }
   flush()
-  if (fence) html.push('<pre>' + esc(code.join('\n')) + '</pre>')
+  if (fence) finishCode(lines.length, false)
   return html.join('')
+}
+function attachCodeBlocks(body, blocks) {
+  const wrap = body.codeWrap ??= []
+  body.querySelectorAll('.mdCode').forEach((block, i) => {
+    const { language, code, closed } = blocks[i]
+    const partial = !closed && body.hasMore
+    block.innerHTML = `<div class="mdCodeBar"><span>${esc(language)}</span>
+      ${partial ? `<small>仅前 ${fmt(code.length)} 字符</small>` : ''}
+      <button class="wrapCode" aria-pressed="${wrap[i] ?? true}">换行</button>
+      <button class="copyCode">${partial ? '复制已加载部分' : '复制代码'}</button></div><pre></pre>`
+    block.querySelector('pre').textContent = code
+    const button = block.querySelector('.wrapCode')
+    button.onclick = () => {
+      wrap[i] = button.getAttribute('aria-pressed') !== 'true'
+      button.setAttribute('aria-pressed', String(wrap[i]))
+    }
+    attachCopy(block.querySelector('.copyCode'), () => code)
+  })
 }
 function skillMeta(entry) {
   const providers = new Set([entry.provider, ...(entry.bodies || []).map(b => b.provider),
     ...(entry.hits || []).map(c => c.provider)].filter(p => p && p !== entry.plugin))
   const source = [entry.source, entry.plugin && '插件 ' + entry.plugin,
-    providers.size && '提供方 ' + [...providers].join('、'), entry.evidence].filter(Boolean).map(esc).join(' · ')
+    providers.size && '提供方 ' + [...providers].join('、'), entry.evidence, bodyStatuses[entry.bodyStatus]].filter(Boolean).map(esc).join(' · ')
   return `<div class="skillMeta">
     ${source ? `<small>${source}</small>` : ''}
     ${entry.description ? `<div>${esc(entry.description)}</div>` : ''}
@@ -159,7 +188,7 @@ function showSkills(box, entries, evidence, audit = false) {
             const button = document.createElement('button')
             button.className = 'skillHit'
             button.innerHTML = `<span>${where}<small>${esc(body.evidence)} · 片段 #${body.i+1}</small></span>
-              <b>查看正文 ${icon('right')}</b>`
+              <b>${body.bodyStatus === 'partial' ? '部分正文' : '查看正文'} ${icon('right')}</b>`
             button.onclick = () => {
               if (request) selectRequest(body.step)
               revealCategory(body.step, 'skill', body.i)
@@ -301,10 +330,64 @@ function printPiece(body, format) {
         } catch { /* 尚未加载完整的 JSON 时显示原文 */ }
       }
     }
-    target.innerHTML = renderMarkdown(text)
+    const blocks = body.closest('.systemPiece') ? [] : null
+    target.innerHTML = renderMarkdown(text, blocks)
+    if (blocks?.length) attachCodeBlocks(body, blocks)
   } else target.innerHTML = '<pre>' + esc(body.rawText) + '</pre>'
   const input = body.querySelector('.findPiece input')
   if (input?.value) input.oninput()
+}
+function sourceLabel(sources) {
+  return Object.entries(sources || {}).map(([kind,name]) => kinds[kind]+' '+name).join(' · ')
+}
+function dispatchLabel(row) {
+  const failed = row.failed ? '，失败 '+row.failed : ''
+  return [row.name+' ×'+row.count+failed,sourceLabel(row.sources)].filter(Boolean).join(' · ')
+}
+function addDispatches(body, result, args) {
+  const rows = result.dispatches || []
+  const hints = result.hints || []
+  if (!rows.length && !hints.length) return
+  const list = document.createElement('div')
+  list.className = 'dispatchList'
+  for (const [dispatch,row] of rows.entries()) {
+    const item = document.createElement('details')
+    item.dataset.item = row.itemId || ''
+    item.innerHTML = `<summary><span>${esc(row.name)}</span><small class="${row.status}">${statuses[row.status]}</small></summary>
+      <div>${esc(sourceLabel(row.sources) || '未记录来源')}</div>`
+    const more = document.createElement('button')
+    let offset = 0
+    async function load() {
+      more.textContent = '正在读取…'
+      more.disabled = true
+      item.append(more)
+      try {
+        const chunk = await queryLens({...args, dispatch, offset})
+        for (const [key,title] of [['parameter','内层参数'],['result','内层结果']]) {
+          if (chunk[key] == null) continue
+          if (!offset) more.insertAdjacentHTML('beforebegin', `<small>${title}</small><pre class="${key}"></pre>`)
+          item.querySelector('pre.' + key).append(chunk[key])
+        }
+        if (!item.querySelector('pre')) more.insertAdjacentHTML('beforebegin','<small>未记录参数或结果</small>')
+        if (chunk.more) {
+          offset = chunk.next
+          more.textContent = '加载更多'
+        } else more.remove()
+      } catch (error) { more.textContent = error.message + ' · 重试' }
+      more.disabled = false
+    }
+    more.onclick = load
+    item.ontoggle = () => {
+      if (!item.open) return
+      item.ontoggle = null
+      load()
+    }
+    list.append(item)
+  }
+  if (hints.length) list.insertAdjacentHTML('beforeend','<div>仅脚本线索 · '+hints.map(esc).join('、')+'</div>')
+  body.prepend(list)
+  const title = body.querySelector('.pieceBar b')
+  if (title) title.textContent = body.closest('.piece').dataset.kind === 'calls' ? '程序原文' : '返回原文'
 }
 async function loadPiece(el) {
   const body = el.querySelector('.bodyText')
@@ -314,7 +397,7 @@ async function loadPiece(el) {
   const isSystem = el.classList.contains('systemPiece')
   const more = document.createElement('button')
   body.rawText = ''
-  let mode, hasMore
+  let mode
   function textToolbar(result) {
     const catalog = result.skills?.length > 0
     const bar = document.createElement('div')
@@ -344,6 +427,7 @@ async function loadPiece(el) {
       bar.insertAdjacentHTML('beforebegin', `<div class="skillIntro"><b>${esc(skill.name)}</b>${skillMeta(skill)}</div>`)
       if (skill.path) attachCopy(body.querySelector('.skillPath button'), () => skill.path)
     }
+    addDispatches(body, result, args)
     attachFind(body)
     attachCopy(bar.querySelector('.copyPiece'), body.fullText)
     attachFormat(bar, !['calls','definitions','results'].includes(el.dataset.kind), next => {
@@ -365,7 +449,7 @@ async function loadPiece(el) {
   // 复制时才请求未展开的后续分段。
   body.fullText = async () => {
     let text = body.rawText
-    let next = hasMore
+    let next = body.hasMore
     while (next) {
       const result = await queryLens({ ...args, offset:text.length })
       text += result.text
@@ -397,19 +481,20 @@ async function loadPiece(el) {
         img.alt = '记录中的图片'
         img.onload = () => { img.title = img.naturalWidth + ' × ' + img.naturalHeight }
         img.src = result.image
+        addDispatches(body, result, args)
         body.append(img)
         return
       }
       body.rawText += result.text
-      hasMore = result.more
+      body.hasMore = result.more
       if (!body.querySelector('.pieceText')) {
         body.insertAdjacentHTML('beforeend','<div class="pieceText"></div>')
         if (isSystem) printPiece(body, el.closest('.contents').dataset.format)
         else textToolbar(result)
       } else printPiece(body, isSystem ? el.closest('.contents').dataset.format : mode)
       const count = body.querySelector('.pieceBar small')
-      if (count) count.textContent = body.rawText.split('\n').length + ' 行' + (hasMore ? ' +' : '')
-      if (hasMore) {
+      if (count) count.textContent = body.rawText.split('\n').length + ' 行' + (body.hasMore ? ' +' : '')
+      if (body.hasMore) {
         more.textContent = '加载更多 · 已显示 ' + fmt(body.rawText.length) + ' / ' + fmt(result.length) + ' 字符'
         more.disabled = false
         body.append(more)
@@ -436,11 +521,15 @@ function pieceMarkup(x, system) {
         <span>≈${short(x.n)} Token</span>${change}</small></div>`
   }
   const types = { rules:'指令注入', summary:'压缩摘要', agent:'子代理', memory:'记忆', skill:'技能', catalog:'技能目录', assistant:'回答' }
-  const badge = ['calls','results'].includes(x.kind) ? x.label.split(' · ')[0] : types[x.kind]
-  const name = x.preview || x.label
+  const tool = ['calls','results'].includes(x.kind)
+  const badge = tool ? x.label.split(' · ')[0] : types[x.kind]
+  const sources = sourceLabel(x.sources)
+  const summary = x.dispatches?.map(dispatchLabel).join('、')
+  const type = summary && tool ? (x.kind === 'calls' ? '程序' : '返回') : badge
+  const name = sources ? x.label+' · '+sources : x.kind === 'skill' ? x.label : summary || x.preview || x.label
   return `<details class="piece ${status}" ${attrs}>
-    <summary title="#${x.i+1} · ${esc(x.label)} · ${esc(name)}">
-      ${badge ? '<small class="pieceType">' + esc(badge) + '</small>' : ''}
+    <summary title="#${x.i+1} · ${esc(x.label)} · ${esc(name)}${summary && x.kind === 'skill' ? ' · '+esc(summary) : ''}">
+      ${type ? '<small class="pieceType">' + esc(type) + '</small>' : ''}
       <span>${esc(name)}</span><small>${intro}</small>
       <em>${x.unparsed ? '未估算' : (x.removed ? '−' : x.added ? '+' : '≈') + (x.n ? short(x.n) : '媒体')}</em></summary>
     <div class="bodyText"></div></details>`
@@ -504,7 +593,8 @@ function fillGroup(box) {
   browsePrefs.set(key, { query, sort, kind })
   const needle = query.toLowerCase().trim()
   const list = entries.filter(x => (!kind || x.kind === kind) && (key === 'system' ||
-    [x.label, x.preview || '', groups[x.kind][0], x.kind].some(s => s.toLowerCase().includes(needle))))
+    !needle || [x.label, x.preview || '', groups[x.kind][0], x.kind, sourceLabel(x.sources),
+      ...(x.dispatches || []).map(dispatchLabel)].some(s => s.toLowerCase().includes(needle))))
   if (sort === 'size') list.sort((a,b) => b.n - a.n)
   if (sort === 'name') list.sort((a,b) => a.label.localeCompare(b.label))
   if (sort === 'latest') list.reverse()
@@ -603,6 +693,15 @@ async function renderGroups(state, focus) {
     if (row.matches('details')) {
       row.open = true
       await loadPiece(row)
+      if (focus.itemId && row.dataset.kind !== 'skill') {
+        const item = [...row.querySelectorAll('[data-item]')].find(el => el.dataset.item === focus.itemId)
+        if (item) {
+          item.open = true
+          item.classList.add('located')
+          if (item.isConnected) revealEntry(item)
+          return
+        }
+      }
     } else await box.querySelector('.contents').loaded
     // 异步正文与前面的提示段落会改变条目高度，布局稳定后再定位。
     if (row.isConnected) revealEntry(row)
@@ -612,7 +711,7 @@ async function browseInfo(index, base) {
   const r = data.requests[index], prev = data.requests[base]
   const cached = r && browseTracks.get(r.track)
   // 同一段历史中，较早请求是已有列表的前缀。滑过相邻柱时直接切片，跨压缩点仍由服务端比对。
-  if (cached && cached.items.length >= r.end && (!prev || prev.track === r.track)) {
+  if (cached && cached.items.length >= r.end && (!cached.scoped || cached.items.length === r.end) && (!prev || prev.track === r.track)) {
     browseTracks.delete(r.track)
     browseTracks.set(r.track, cached)
     const items = cached.items.slice(0, r.end).map(x => ({ ...x, added:x.i >= (prev?.end || 0) }))
@@ -622,7 +721,8 @@ async function browseInfo(index, base) {
   const info = await queryLens({ op:'browse', id:data.id, version:data.version, request:index, compare:base })
   if (session === data && r && (browseTracks.get(r.track)?.items.length || 0) < info.items.length) {
     // 已打开的列表由 browserState 单独持有，历史轨道只缓存约 2 MiB 的短摘要。
-    const bytes = info.items.reduce((n,x) => n + 256 + 2*(x.label.length + (x.preview?.length || 0)), 0)
+    const bytes = info.items.reduce((n,x) => n + 256 + 2*(x.label.length + (x.preview?.length || 0)
+      + (x.dispatches ? JSON.stringify(x.dispatches).length : 0)), 0)
     const budget = 2 * 1024 * 1024
     if (bytes <= budget) {
       browseTracks.delete(r.track)
@@ -633,7 +733,9 @@ async function browseInfo(index, base) {
         total -= entry.bytes
         browseTracks.delete(key)
       }
-      browseTracks.set(r.track, { items:info.items, bytes })
+      // 早期请求中尚未派发的工具不能沿用后续定义来源，包括多来源冲突。
+      const scoped = info.items.some(x => x.kind === 'definitions') && info.items.some(x => x.dispatches?.some(d => d.sources?.mcp))
+      browseTracks.set(r.track, { items:info.items, bytes, scoped })
     }
   }
   return info
@@ -658,6 +760,12 @@ function renderBrowseTitle(state) {
   highlightBand(activeCategory)
 }
 // “当前”转为一次已记录请求时，保留同一片段里的正文节点、查找结果和内部滚动。
+function sameEntry(a, b) {
+  if (!a?.key || a.key !== b?.key || a.callId !== b.callId || a.label !== b.label) return false
+  if (a.dispatches || b.dispatches) return JSON.stringify(a.dispatches) === JSON.stringify(b.dispatches)
+  if (a.sources || b.sources) return JSON.stringify(a.sources) === JSON.stringify(b.sources)
+  return true
+}
 function retainReaders(previous) {
   const top = browseList.scrollTop
   const input = document.activeElement
@@ -672,7 +780,7 @@ function retainReaders(previous) {
       if (!next) continue
       const samePiece = item => item.i === Number(piece) && !!item.removed === (source === 'old')
       const old = previous.filtered.find(samePiece)
-      if (!old?.key || old.key !== browserState.filtered.find(samePiece)?.key) continue
+      if (!sameEntry(old, browserState.filtered.find(samePiece))) continue
       next.open = true
       next.classList.toggle('located', row.classList.contains('located'))
       next.querySelector('.bodyText').replaceWith(row.querySelector('.bodyText'))
@@ -714,7 +822,7 @@ async function renderBrowser(index = browserIndex, focus) {
     browserState = { index, base, info, items, removed, filtered, key, viewKey }
     renderBrowseTitle(browserState)
     if (pinned && previous.filtered.length === filtered.length && filtered.every((x, i) =>
-      x.key && x.key === previous.filtered[i].key && x.added === previous.filtered[i].added)) return
+      sameEntry(x, previous.filtered[i]) && x.added === previous.filtered[i].added)) return
     const restore = pinned && retainReaders(previous)
     browseList.scrollTop = 0
     await renderGroups(browserState, focus)
@@ -727,7 +835,9 @@ async function renderBrowser(index = browserIndex, focus) {
   }
 }
 browseList.addEventListener('toggle', e => {
-  if (e.target.matches('.piece:not([open])')) e.target.querySelector('.bodyText img')?.remove()
+  if (e.target.matches('.piece:not([open])') && e.target.querySelector('.bodyText img')) {
+    e.target.querySelector('.bodyText').replaceChildren()
+  }
   if (e.target.matches('.piece[open]') && e.target.isConnected) {
     loadPiece(e.target)
     following = false

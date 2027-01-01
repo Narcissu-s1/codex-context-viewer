@@ -22,6 +22,9 @@
   const icon = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="3" r="2"/><circle cx="3" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><path d="M7 5l-3 5m5-5 3 5M5 12h6"/></svg>'
 
   let active, runningOnly = false
+  const preference = 'context-lens.network.runningOnly'
+  let defaultRunning = false
+  try { defaultRunning = localStorage.getItem(preference) === 'true' } catch { /* 内嵌面板可能禁用存储 */ }
 
   function paint(container, data, network, openSession, link) {
     const { nodes, missing } = network
@@ -100,7 +103,11 @@
       <div class="net-tree ${selected.length === 1?'net-alone':selected.length===2 && !runningOnly?'net-pair':''}">${(children.get(null) || []).map(tree).join('')}</div>
       <div class="net-info">${details(selected.includes(current) ? current : selected[0])}</div>
     </div>` : '<div class="empty">暂无运行中的 Agent</div>'}
-    <div class="muted net-caption">${hint}</div>`
+    <div class="muted net-caption"><label><input type="checkbox" data-default-running ${defaultRunning?'checked':''}> 新会话默认只看运行中</label>${hint}</div>`
+    container.querySelector('[data-default-running]').onchange = event => {
+      defaultRunning = event.target.checked
+      try { localStorage.setItem(preference, String(defaultRunning)) } catch { /* 本面板内继续生效 */ }
+    }
 
     const treeArea = container.querySelector('.net-tree')
     if (treeArea && oldTree) {
@@ -263,7 +270,7 @@
       return refresh(active)
     }
     window.disposeNetwork()
-    runningOnly = false
+    runningOnly = defaultRunning
     window.renderTeam(summary)
     section.innerHTML = '<div class="card-head"><h2>Agent 网络</h2></div><div class="empty">正在读取关联会话…</div>'
     const state = active = {
